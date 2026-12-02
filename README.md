@@ -1,12 +1,17 @@
 # `jmark-cli`
 
 > **全终端 Agent 通用的独立窗口 AI 协同写作与多模态审阅台**
-> 基于 [Amark (](https://github.com/Anarcadia/Amark-antigravity-editor)`Amark-antigravity-editor`[)](https://github.com/Anarcadia/Amark-antigravity-editor) 深度改造：彻底脱离特定桌面 IDE 侧边栏绑定，让**任意终端 CLI（Antigravity CLI、Claude Code、Codex、OpenCode、Hermes、Pi 等）**共享同一个独立无边框写作与审阅窗口。
+> 基于 [Amark (`Amark-antigravity-editor`)](https://github.com/Anarcadia/Amark-antigravity-editor) 深度改造：彻底脱离特定桌面 IDE 侧边栏绑定，让**任意终端 CLI（Antigravity CLI、Claude Code、Codex、OpenCode、Hermes、Pi 等）**共享同一个独立无边框写作与审阅窗口。
 
 <p align="center">
+  <img src="assets/screenshots/live-review-workflow.png" alt="jmark-cli 真实用自己改自己的开源推文审阅卡片" width="100%" />
+</p>
+<p align="center">
+  <sub>▲ 真实工作流：在窗口手写草稿并固定引用 → 终端 AI 实时感知并推回红绿逐字对比审阅卡片（一键采纳 / 退回）</sub>
+</p>
 
-<img src="assets/screenshots/light-split-editor.png" alt="jmark-cli 浅色草墨石砚分屏写稿（左大纲 Markdown + 右 .txt 纯文本正文）" width="100%" />
-
+<p align="center">
+  <img src="assets/screenshots/light-split-editor.png" alt="jmark-cli 浅色草墨石砚分屏写稿（左大纲 Markdown + 右 .txt 纯文本正文）" width="100%" />
 </p>
 <p align="center">
 <sub>▲ 浅色「草墨石砚」：Obsidian 风格无缝标签 + 左右分屏（左看 Markdown 大纲与 Callout 表格，右写无损 `.txt` 正文）</sub>
