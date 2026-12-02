@@ -1,10 +1,18 @@
 {
-  "name": "amark-antigravity-editor",
-  "version": "0.4.1-beta.2",
+  "name": "jmark-cli",
+  "version": "0.5.0",
   "type": "module",
-  "description": "Amark — Workspace-first side-pane WYSIWYG + Source collaborative Markdown editor MCP App for Google Antigravity, powered by VMark CJK typography core.",
+  "description": "jmark-cli — 全终端 Agent 通用的独立窗口 AI 协同写作与多模态审阅台（支持 .txt 网文纯文本无损直通、单图秒刷预览、多端实时视口/划词 Hook 与审阅卡片）",
+  "bin": {
+    "jmark": "./dist/cli/index.mjs"
+  },
+  "updateRepo": "visionjas/jmark-cli",
   "keywords": [
+    "jmark",
     "antigravity",
+    "claude-code",
+    "codex",
+    "opencode",
     "mcp",
     "mcp-app",
     "sep-1865",
@@ -18,7 +26,7 @@
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Anarcadia/Amark-antigravity-editor.git"
+    "url": "https://github.com/visionjas/jmark-cli.git"
   },
   "scripts": {
     "dev:ui": "vite --config vite.ui.config.ts",

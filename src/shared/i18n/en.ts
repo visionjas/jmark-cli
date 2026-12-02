@@ -1,9 +1,16 @@
+/**
+ * [INPUT]: 依赖 zh-CN.ts 的 AmarkMessages 类型契约
+ * [OUTPUT]: 对外提供 EN_MESSAGES（JMark 英文界面文案词典）
+ * [POS]: src/shared/i18n 的英文语言包实现
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import type { AmarkMessages } from './zh-CN.js';
 
 export const EN_MESSAGES: AmarkMessages = {
   header: {
     settings: 'Settings',
-    openSettingsTitle: 'Open Amark Settings',
+    openSettingsTitle: 'Open JMark Settings',
     closeSettingsTitle: 'Close Settings & Return',
     updateAvailableTitle: 'New version v{version} available · Open Settings to update',
     newVersionAria: 'Update available',
@@ -146,7 +153,7 @@ export const EN_MESSAGES: AmarkMessages = {
     aiUndoTip: 'Restore the exact text before this AI edit (disappears automatically once you keep typing)',
   },
   app: {
-    connectingWorkspace: 'Connecting to Amark workspace...',
+    connectingWorkspace: 'Connecting to JMark workspace...',
     readHostFileError: 'Failed to read host file resource: {error}',
     currentDocFallback: 'Current Document',
     quickAiMessage: '{prompt} {suffix} (Document: {doc}, Lines {from}-{to}, Rev: {rev})',
@@ -196,7 +203,7 @@ export const EN_MESSAGES: AmarkMessages = {
   },
   settings: {
     backBtn: 'Back',
-    pageTitle: 'Amark Settings',
+    pageTitle: 'JMark Settings',
     // Language section
     langCardTitle: 'Interface Language',
     langTag: 'Built-in Pack',

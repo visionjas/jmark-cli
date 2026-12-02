@@ -1,6 +1,17 @@
 # Licensing Overview & Third-Party Notices
 
-## 1\. Amark Project License (`AGPL-3.0-only` \+ Commercial Dual License)
+## 0\. `jmark-cli` Open-Source Derivative Notice (`AGPL-3.0-only`)
+
+**`jmark-cli`** is an open-source derivative work based on **Amark (`Amark-antigravity-editor`)** by **Anarcadia**, distributed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)**; see [LICENSE](LICENSE).
+
+Summary of major modifications introduced in `jmark-cli` (2026-12):
+- Added persistent single-instance local daemon (`src/server/daemonLock.ts`, `src/server/daemonHttpRoutes.ts`) and standalone chromeless window launcher (`src/server/windowLauncher.ts`, `GET /app`).
+- Added universal multi-agent MCP proxy (`src/server/daemonMcpProxy.ts`), global `jmark` CLI (`src/cli/index.ts`), and cross-agent live viewport + review feedback hook injection (`src/hook/standaloneContext.ts`, supporting Antigravity CLI & Claude Code).
+- Added lossless `.txt` plain-text novel pass-through codec (`src/shared/plainTextCodec.ts`), Obsidian-inspired multi-tab & draggable split-pane workbench shell (`src/ui/components/StandaloneWorkbenchShell.tsx`), workspace switcher (`src/ui/components/ProjectShelfSection.tsx`), native file/folder picker (`src/server/nativeDialog.ts`), standalone zoomable image preview canvas with zero-cache live reload (`src/ui/components/ImagePreviewCanvas.tsx`), non-intrusive background open banner, and configurable GitHub Releases self-updater (`src/server/pluginUpdater.ts`).
+
+---
+
+## 1\. Upstream Amark Project License (`AGPL-3.0-only` \+ Commercial Dual License)
 
 Copyright (c) 2026 Anarcadia (Amark Maintainer). All rights reserved.
 

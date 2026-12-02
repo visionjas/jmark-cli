@@ -1,8 +1,16 @@
+/**
+ * [INPUT]: 依赖 react、lucide-react、i18n.tsx 与 protocol.ts，接收全局设置与热更新状态
+ * [OUTPUT]: 对外提供 SettingsPanel 组件，展示语言、皮肤、排版规则、术语表、自动更新及 AGPL-3.0 开源致谢声明
+ * [POS]: src/ui/components 的全局偏好与版本升级视图面板
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BookOpenCheck,
   Check,
+  ChevronLeft,
   Download,
   FileCode2,
   Globe,
@@ -40,6 +48,7 @@ interface SettingsPanelProps {
   workspaceRoot: string;
   transportKind: TransportKind;
   updateStatus?: PluginUpdateStatus | null;
+  shellManaged?: boolean;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AmarkSettings>) => void;
   onPluginUpdate: (action: 'check' | 'install' | 'rollback') => void;
@@ -51,6 +60,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   workspaceRoot,
   transportKind,
   updateStatus = null,
+  shellManaged = false,
   onClose,
   onUpdateSettings,
   onPluginUpdate,
@@ -184,22 +194,28 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   return (
     <div className="vmark-settings-page">
-      <div className="vmark-toolbar">
+      <div className={shellManaged ? 'jmark-pane-header' : 'vmark-toolbar'}>
         <div className="vmark-toolbar-group" style={{ flex: 1 }}>
-          <button type="button" className="vmark-btn" onClick={handleCloseWithFlush}>
-            <ArrowLeft size={13} />
+          <button
+            type="button"
+            className={shellManaged ? 'jmark-ghost-btn' : 'vmark-btn'}
+            onClick={handleCloseWithFlush}
+          >
+            {shellManaged ? <ChevronLeft size={14} /> : <ArrowLeft size={13} />}
             <span>{s.backBtn}</span>
           </button>
           <span className="vmark-doc-title">{s.pageTitle}</span>
         </div>
 
-        <HeaderRightCluster
-          transportKind={transportKind}
-          settingsOpen={true}
-          hasUpdate={Boolean(updateStatus?.hasUpdate)}
-          latestVersion={updateStatus?.latestVersion}
-          onToggleSettings={handleCloseWithFlush}
-        />
+        {!shellManaged && (
+          <HeaderRightCluster
+            transportKind={transportKind}
+            settingsOpen={true}
+            hasUpdate={Boolean(updateStatus?.hasUpdate)}
+            latestVersion={updateStatus?.latestVersion}
+            onToggleSettings={handleCloseWithFlush}
+          />
+        )}
       </div>
 
       <div className="vmark-settings-body">
@@ -887,6 +903,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <div className="vmark-update-notice is-err">⚠️ {updateStatus.errorMessage}</div>
           )}
         </section>
+
+        <div
+          style={{
+            padding: '6px 4px 18px',
+            fontSize: 11.5,
+            opacity: 0.65,
+            textAlign: 'center',
+            lineHeight: 1.6,
+          }}
+        >
+          JMark CLI (`jmark-cli`) · 基于开源项目 Amark (Anarcadia) 与 VMark (Xiaolai Li) 改造衍生 · 遵循 GNU AGPL-3.0-only 开源许可发布
+        </div>
       </div>
     </div>
   );

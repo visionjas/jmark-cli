@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 无外部运行时依赖（纯多语言词典常量）
+ * [OUTPUT]: 对外提供 ZH_CN_MESSAGES 与 AmarkMessages 类型定义（JMark 简体中文界面文案真源）
+ * [POS]: src/shared/i18n 的主词典与类型基准，约束 en.ts 与 ja.ts 结构对齐
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 export const ZH_CN_MESSAGES = {
   header: {
     settings: '设置',
-    openSettingsTitle: '打开 Amark 设置',
+    openSettingsTitle: '打开 JMark 设置',
     closeSettingsTitle: '关闭设置并返回',
     updateAvailableTitle: '发现新版本 v{version} · 打开设置一键升级',
     newVersionAria: '发现新版本',
@@ -140,17 +147,17 @@ export const ZH_CN_MESSAGES = {
     aiUndoTip: '撤回刚刚这次 AI 改稿并恢复改前原文（一旦你继续打字编辑，此按钮自动消失）',
   },
   app: {
-    connectingWorkspace: '正在连接 Amark 工作区...',
+    connectingWorkspace: '正在连接 JMark 工作区...',
     readHostFileError: '读取文件资源失败：{error}',
     currentDocFallback: '当前文档',
     quickAiMessage: '{prompt} {suffix}（文档：{doc}，第 {from}-{to} 行，版本：{rev}）',
     quickAiRewriteSuffix:
-      '请直接调用 amark_edit 在右侧编辑器中原位替换该选区（不要只贴在聊天框，也不要使用 edit_file）。',
+      '请直接调用 jmark_edit（或 amark_edit）在编辑器中原位替换该选区（不要只贴在聊天框）。',
     quickAiAskSuffix:
-      '若涉及修改正文请调用 amark_edit 在右侧原位生效；若仅提问分析则直接回答。',
-    pinnedContextBlock: '📌 Amark 引用 #{index} · {doc} (L{from}-L{to}, {rev})\n\n{text}',
-    pinnedStripHead: '对话框引用 ({count})',
-    pinnedStripTitle: '已作为固定引用塞入左侧对话框（发消息后自动清空）',
+      '若涉及修改正文请调用 jmark_edit 原位提交审阅建议；若仅提问分析则直接回答。',
+    pinnedContextBlock: '📌 JMark 引用 #{index} · {doc} (L{from}-L{to}, {rev})\n\n{text}',
+    pinnedStripHead: '终端固定引用 ({count})',
+    pinnedStripTitle: '已作为固定引用同步至终端（下次在终端发消息时自动注入）',
     removePinTitle: '移除此条固定引用',
     clearPinsBtn: '清空引用',
     guardBannerPrefix: '🛡️ 源码护栏：{reason}',
@@ -169,12 +176,12 @@ export const ZH_CN_MESSAGES = {
     conflictSaveCopyBtn: '另存副本',
     conflictBackupSuffix: '-冲突备份.md',
     liveSelectionTitle:
-      '实时动态框选：不可固定，随光标实时变化；左侧发消息时后台自动注入给 Agent，松开选区即消失',
-    liveSelectionTag: 'Agent已实时看到你框选内容',
-    liveSelectionStandaloneTag: '已框选内容',
+      '实时动态框选：随光标实时同步至后台，切回终端发消息时自动注入给 AI，松开选区即消失',
+    liveSelectionTag: '终端已实时感知框选',
+    liveSelectionStandaloneTag: '终端已实时感知框选',
     liveSelectionMeta: '{count}字，直接提问吧！',
-    liveSelectionStandaloneMeta: '{count}字，点右侧「+ 新对话提问」唤起 Agent 吧！',
-    livePinTitle: '将当前文字另存一条固定引用胶囊到左侧对话框',
+    liveSelectionStandaloneMeta: '{count}字，切回终端直接发话即可！',
+    livePinTitle: '将当前文字固定到引用池，方便攒多处一起在终端发话修改',
   },
   guardReasons: {
     footnote: '包含 Markdown 脚注语法（[^...]）',
@@ -187,7 +194,7 @@ export const ZH_CN_MESSAGES = {
   },
   settings: {
     backBtn: '返回',
-    pageTitle: 'Amark 设置',
+    pageTitle: 'JMark 设置',
     // Language section
     langCardTitle: '界面语言（Language）',
     langTag: '内置模板',

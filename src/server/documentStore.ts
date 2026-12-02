@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 node:fs、fsPlatform.ts、threeWayMerge.ts、pluginUpdater.ts、cjkTransform.ts 与 protocol.ts
+ * [OUTPUT]: 对外提供 DocumentStore，管理多文档版本、网文纯文本/Markdown/单图状态、三路合并、审阅提案、视口感知与防打扰智能打开
+ * [POS]: src/server 的核心状态机与持久化中心
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,11 +16,15 @@ import {
 } from '../shared/cjkTransform.js';
 import {
   EDITABLE_EXT_RE,
+  OPENABLE_DOC_OR_IMAGE_EXT_RE,
+  OPENABLE_IMAGE_EXT_RE,
   applyEol,
   assertEditableDocumentPath,
   atomicWriteFileSyncCrossPlatform,
+  detectDocumentKind,
   detectEol,
   getPortableFilenameError,
+  inferImageMimeType,
   isInternalPluginOrHiddenDirPlatform,
   isSameFsPath,
   isWithinRootPlatform,
@@ -26,18 +37,24 @@ import { ConversationBridge } from './conversationBridge.js';
 import {
   DEFAULT_AMARK_SETTINGS,
   type AmarkSettings,
+  type BackgroundOpenNotice,
   type DirectoryEntry,
   type DiskConflictInfo,
+  type DocumentKind,
   type DocumentSnapshot,
   type GlobalChatHandoff,
+  type ImageFileMeta,
   type LastAiEditInfo,
   type NativeNewConversationPrepared,
   type PendingHookDirective,
+  type PinnedProject,
   type PinnedQuote,
   type PluginUpdateStatus,
+  type ReviewFeedbackRecord,
   type ReviewProposal,
   type SelectionInfo,
   type StartConversationResult,
+  type ViewportInfo,
   type WorkspaceProjectPreview,
   type WorkspaceState,
 } from '../shared/protocol.js';
@@ -53,11 +70,14 @@ export interface DocumentStoreOptions {
   loopbackUpdateOrigin?: string;
   runningVersion?: string;
   themePatchDir?: string | null;
+  standaloneFocusMirror?: boolean;
   env?: NodeJS.ProcessEnv;
 }
 
 interface InternalDoc {
   docId: string;
+  docKind?: DocumentKind;
+  imageMeta?: ImageFileMeta | null;
   filePath: string;
   hostResourceUri?: string | null;
   lastMountedHostHash?: string | null;
@@ -86,6 +106,10 @@ interface SessionView {
   activeDocId: string | null;
   liveSelection?: SelectionInfo | null;
   selectionUpdatedAt?: string | null;
+  viewport?: ViewportInfo | null;
+  lastUserTypingAtMs?: number;
+  lastReviewFeedback?: ReviewFeedbackRecord | null;
+  pendingBackgroundNotice?: BackgroundOpenNotice | null;
   pinnedQuotes: PinnedQuote[];
   externalGrantedFiles?: string[];
   nativeContextActive?: boolean;
@@ -94,7 +118,10 @@ interface SessionView {
 
 interface PersistedState {
   lastSessionId?: string;
+  lastFocusedWindowSessionId?: string;
   recentFiles: string[];
+  pinnedProjects?: PinnedProject[];
+  recentWorkspaces?: string[];
   sessions?: Record<string, SessionView>;
   settings?: AmarkSettings;
 }
@@ -282,7 +309,10 @@ export class DocumentStore {
   private persistMetaTimer: ReturnType<typeof setTimeout> | null = null;
   private hostRoots: string[] = [];
   private lastSessionId: string = DEFAULT_SESSION_ID;
+  private lastFocusedWindowSessionId: string = DEFAULT_SESSION_ID;
   private recentFiles: string[] = [];
+  private pinnedProjects: PinnedProject[] = [];
+  private recentWorkspaces: string[] = [];
   private settings: AmarkSettings = { ...DEFAULT_AMARK_SETTINGS };
   private pendingGlobalHandoff: GlobalChatHandoff | null = null;
   private readonly recentConvRequests = new Map<
@@ -296,11 +326,13 @@ export class DocumentStore {
   private readonly updater: PluginUpdater;
   private readonly conversationBridge: ConversationBridge;
   private readonly explicitThemePatchDir: string | null | undefined;
+  private readonly standaloneFocusMirror: boolean;
   private cachedChuanbanThemeProbe: { checkedAt: number; active: boolean } | null = null;
 
   constructor(options: DocumentStoreOptions) {
     this.dataDir = normalizeCanonicalPath(options.dataDir);
     this.explicitThemePatchDir = options.themePatchDir;
+    this.standaloneFocusMirror = Boolean(options.standaloneFocusMirror);
     this.draftsDir = path.join(this.dataDir, 'drafts');
     this.sessionsDir = path.join(this.dataDir, 'sessions');
     this.focusDir = path.join(this.dataDir, 'focus');
@@ -806,10 +838,117 @@ export class DocumentStore {
     this.bindSessionWorkspace(sessionId, resolved);
   }
 
+  private pushRecentWorkspace(dirPath: string): void {
+    if (!dirPath || isInternalPluginOrHiddenDir(dirPath)) return;
+    const norm = normalizeCanonicalPath(dirPath);
+    if (!fs.existsSync(norm) || !fs.statSync(norm).isDirectory()) return;
+    this.recentWorkspaces = [
+      norm,
+      ...this.recentWorkspaces.filter((p) => !isSameFsPath(p, norm)),
+    ].slice(0, 12);
+    const pinnedIdx = this.pinnedProjects.findIndex((p) => isSameFsPath(p.path, norm));
+    if (pinnedIdx >= 0) {
+      this.pinnedProjects[pinnedIdx] = {
+        ...this.pinnedProjects[pinnedIdx],
+        lastOpenedAt: new Date().toISOString(),
+      };
+    }
+  }
+
+  allocateWindowSessionId(): string {
+    return `win_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+  }
+
+  getActiveStandaloneSessionId(): string {
+    if (this.lastFocusedWindowSessionId && this.sessions.has(this.lastFocusedWindowSessionId)) {
+      return this.lastFocusedWindowSessionId;
+    }
+    return DEFAULT_SESSION_ID;
+  }
+
+  focusWindowSession(sessionId?: string): DocumentSnapshot {
+    const session = this.ensureSession(sessionId);
+    this.lastFocusedWindowSessionId = session.sessionId;
+    const doc = session.activeDocId ? (this.docs.get(session.activeDocId) ?? null) : null;
+    this.writeSessionFocusFile(session, doc);
+    this.schedulePersistMeta();
+    return this.toSnapshot(session, doc);
+  }
+
+  pinProject(workspaceDir: string, customName?: string, sessionId?: string): DocumentSnapshot {
+    const session = this.ensureSession(sessionId);
+    if (!workspaceDir || isInternalPluginOrHiddenDir(workspaceDir)) {
+      throw new Error('无效的项目目录路径');
+    }
+    const resolved = normalizeCanonicalPath(workspaceDir);
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+      throw new Error(`项目目录不存在：${resolved}`);
+    }
+    const name = (customName?.trim() || path.basename(resolved) || resolved).slice(0, 80);
+    const now = new Date().toISOString();
+    const existingIdx = this.pinnedProjects.findIndex((p) => isSameFsPath(p.path, resolved));
+    if (existingIdx >= 0) {
+      this.pinnedProjects[existingIdx] = {
+        ...this.pinnedProjects[existingIdx],
+        name,
+        lastOpenedAt: now,
+      };
+    } else {
+      this.pinnedProjects = [
+        { path: resolved, name, addedAt: now, lastOpenedAt: now },
+        ...this.pinnedProjects,
+      ].slice(0, 40);
+    }
+    this.pushRecentWorkspace(resolved);
+    this.persistMetaNow();
+    for (const sid of this.sessions.keys()) {
+      this.emitSessionChange(sid);
+    }
+    const doc = session.activeDocId ? (this.docs.get(session.activeDocId) ?? null) : null;
+    return this.toSnapshot(session, doc);
+  }
+
+  unpinProject(workspaceDir: string, sessionId?: string): DocumentSnapshot {
+    const session = this.ensureSession(sessionId);
+    const resolved = normalizeCanonicalPath(workspaceDir);
+    this.pinnedProjects = this.pinnedProjects.filter((p) => !isSameFsPath(p.path, resolved));
+    this.persistMetaNow();
+    for (const sid of this.sessions.keys()) {
+      this.emitSessionChange(sid);
+    }
+    const doc = session.activeDocId ? (this.docs.get(session.activeDocId) ?? null) : null;
+    return this.toSnapshot(session, doc);
+  }
+
+  switchWindowWorkspace(workspaceDir: string, sessionId?: string): DocumentSnapshot {
+    this.flushAllDirtyToDisk();
+    const session = this.ensureSession(sessionId);
+    if (!workspaceDir || isInternalPluginOrHiddenDir(workspaceDir)) {
+      throw new Error('无效或受保护的系统目录，无法挂载为写作项目');
+    }
+    const resolved = normalizeCanonicalPath(workspaceDir);
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+      throw new Error(`项目目录不存在：${resolved}`);
+    }
+    session.workspaceRoot = resolved;
+    session.currentDir = resolved;
+    session.activeDocId = null;
+    session.liveSelection = null;
+    session.viewport = null;
+    session.pendingBackgroundNotice = null;
+    this.lastFocusedWindowSessionId = session.sessionId;
+    this.pushRecentWorkspace(resolved);
+    this.writeSessionFocusFile(session, null);
+    this.persistMetaNow();
+    this.emitSessionChange(session.sessionId);
+    return this.toSnapshot(session, null);
+  }
+
   bindSessionWorkspace(sessionId: string, workspaceRoot: string): void {
     if (isInternalPluginOrHiddenDir(workspaceRoot)) return;
     const resolvedRoot = normalizeCanonicalPath(workspaceRoot);
     if (!fs.existsSync(resolvedRoot) || !fs.statSync(resolvedRoot).isDirectory()) return;
+    this.pushRecentWorkspace(resolvedRoot);
 
     const existing = this.sessions.get(sessionId);
     if (!existing) {
@@ -962,7 +1101,11 @@ export class DocumentStore {
           if (!isAllowedTraversableDirName(ent.name)) continue;
           if (workspaceRoot && !isWithinRoot(full, workspaceRoot)) continue;
           dirs.push({ name: ent.name, path: full, kind: 'directory' });
-        } else if (kind === 'file' && !ent.name.startsWith('.') && EDITABLE_EXT_RE.test(ent.name)) {
+        } else if (
+          kind === 'file' &&
+          !ent.name.startsWith('.') &&
+          OPENABLE_DOC_OR_IMAGE_EXT_RE.test(ent.name)
+        ) {
           if (workspaceRoot && !isWithinRoot(full, workspaceRoot)) continue;
           try {
             const st = fs.statSync(full);
@@ -1139,12 +1282,15 @@ export class DocumentStore {
         locale: this.settings.locale ?? 'zh-CN',
         workspaceRoot: session.workspaceRoot,
         hasActiveDocument: Boolean(doc),
+        docKind: doc ? (doc.docKind ?? detectDocumentKind(doc.filePath)) : 'markdown',
         docId: doc?.docId ?? '',
         filePath: doc?.filePath ?? null,
         title: doc?.title ?? path.basename(session.workspaceRoot),
         revision: doc ? `rev-${doc.revisionNum}` : 'rev-0',
         liveSelection: liveSel,
         selectionUpdatedAt: session.selectionUpdatedAt ?? now,
+        viewport: session.viewport ?? null,
+        lastReviewFeedback: session.lastReviewFeedback ?? null,
         pinnedQuotes: session.pinnedQuotes ?? [],
         nativeContextActive: Boolean(session.nativeContextActive),
         updatedAt: now,
@@ -1153,6 +1299,13 @@ export class DocumentStore {
         path.join(this.focusDir, `${session.sessionId}.json`),
         JSON.stringify(payload, null, 2)
       );
+      if (this.standaloneFocusMirror) {
+        this.lastFocusedWindowSessionId = session.sessionId;
+        atomicWriteFileSync(
+          path.join(this.focusDir, '_standalone_focus.json'),
+          JSON.stringify(payload, null, 2)
+        );
+      }
       if (session.sessionId === this.lastSessionId && session.sessionId !== DEFAULT_SESSION_ID) {
         atomicWriteFileSync(
           path.join(this.focusDir, '_latest.json'),
@@ -1406,6 +1559,9 @@ export class DocumentStore {
     const chuanbanThemeActive = this.isChuanbanThemeActive();
     const themeBridgeCreateReady = chuanbanThemeActive ? this.isThemeBridgeCreateReady() : false;
 
+    const pinnedProjects = this.pinnedProjects.filter((p) => fs.existsSync(p.path));
+    const recentWorkspaces = this.recentWorkspaces.filter((p) => fs.existsSync(p));
+
     if (!doc) {
       return {
         sessionId: session.sessionId,
@@ -1425,6 +1581,9 @@ export class DocumentStore {
         diskConflict: null,
         updatedAt: new Date().toISOString(),
         selection: null,
+        viewport: null,
+        lastReviewFeedback: session.lastReviewFeedback ?? null,
+        pendingBackgroundNotice: session.pendingBackgroundNotice ?? null,
         pinnedQuotes: session.pinnedQuotes ?? [],
         pendingProposal: null,
         lastAiEdit: null,
@@ -1437,6 +1596,8 @@ export class DocumentStore {
         themeBridgeCreateReady,
         recentFiles,
         externalRecentFiles,
+        pinnedProjects,
+        recentWorkspaces,
         sessionArtifacts,
         workspace,
         settings: { ...this.settings },
@@ -1463,9 +1624,12 @@ export class DocumentStore {
           themeBridgeCreateReady,
         };
 
+    const resolvedDocKind = doc.docKind ?? detectDocumentKind(doc.filePath);
     return {
       sessionId: session.sessionId,
       hasActiveDocument: true,
+      docKind: resolvedDocKind,
+      imageMeta: doc.imageMeta ?? null,
       docId: doc.docId,
       filePath: isOpaqueHostOnly ? null : doc.filePath,
       hostResourceUri: doc.hostResourceUri ?? null,
@@ -1481,6 +1645,9 @@ export class DocumentStore {
       diskConflict: doc.diskConflict ?? null,
       updatedAt: doc.updatedAt,
       selection: session.liveSelection ?? doc.selection ?? null,
+      viewport: session.viewport ?? null,
+      lastReviewFeedback: session.lastReviewFeedback ?? null,
+      pendingBackgroundNotice: session.pendingBackgroundNotice ?? null,
       pinnedQuotes: session.pinnedQuotes ?? [],
       pendingProposal: doc.pendingProposal,
       lastAiEdit: doc.lastAiEdit ?? null,
@@ -1493,6 +1660,8 @@ export class DocumentStore {
       themeBridgeCreateReady,
       recentFiles,
       externalRecentFiles,
+      pinnedProjects,
+      recentWorkspaces,
       sessionArtifacts,
       workspace,
       settings: { ...this.settings },
@@ -1511,7 +1680,10 @@ export class DocumentStore {
     }
     const state: PersistedState = {
       lastSessionId: this.lastSessionId,
+      lastFocusedWindowSessionId: this.lastFocusedWindowSessionId,
       recentFiles: this.recentFiles.slice(0, 30),
+      pinnedProjects: this.pinnedProjects.slice(0, 40),
+      recentWorkspaces: this.recentWorkspaces.slice(0, 12),
       sessions: sessionsObj,
       settings: { ...this.settings },
     };
@@ -1556,8 +1728,19 @@ export class DocumentStore {
         if (Array.isArray(savedState.recentFiles)) {
           this.recentFiles = savedState.recentFiles;
         }
+        if (Array.isArray(savedState.pinnedProjects)) {
+          this.pinnedProjects = savedState.pinnedProjects.filter(
+            (p) => p && typeof p.path === 'string' && typeof p.name === 'string'
+          );
+        }
+        if (Array.isArray(savedState.recentWorkspaces)) {
+          this.recentWorkspaces = savedState.recentWorkspaces.filter((p) => typeof p === 'string');
+        }
         if (savedState.lastSessionId) {
           this.lastSessionId = savedState.lastSessionId;
+        }
+        if (savedState.lastFocusedWindowSessionId) {
+          this.lastFocusedWindowSessionId = savedState.lastFocusedWindowSessionId;
         }
         if (savedState.settings && typeof savedState.settings === 'object') {
           this.settings = {
@@ -1585,18 +1768,31 @@ export class DocumentStore {
             fs.existsSync(doc.filePath)
           ) {
             doc.filePath = normalizeCanonicalPath(doc.filePath);
-            const diskRaw = fs.readFileSync(doc.filePath, 'utf8');
-            const diskHash = sha256(diskRaw);
-            doc.eol = detectEol(diskRaw);
-            if (!doc.dirty && diskHash !== doc.lastSavedHash) {
-              doc.content = diskRaw;
-              doc.lastSavedHash = diskHash;
-              doc.lastSavedContent = diskRaw;
-              doc.revisionNum += 1;
-            } else if (doc.dirty && diskHash !== doc.lastSavedHash) {
-              doc.externalModified = true;
-            } else if (doc.lastSavedContent === undefined) {
-              doc.lastSavedContent = diskRaw;
+            doc.docKind = detectDocumentKind(doc.filePath);
+            if (doc.docKind === 'image') {
+              const st = fs.statSync(doc.filePath);
+              doc.imageMeta = {
+                mimeType: inferImageMimeType(doc.filePath),
+                byteSize: st.size,
+                mtimeMs: st.mtimeMs,
+              };
+              doc.content = '';
+              doc.dirty = false;
+              doc.lastSavedHash = `${st.mtimeMs}:${st.size}`;
+            } else {
+              const diskRaw = fs.readFileSync(doc.filePath, 'utf8');
+              const diskHash = sha256(diskRaw);
+              doc.eol = detectEol(diskRaw);
+              if (!doc.dirty && diskHash !== doc.lastSavedHash) {
+                doc.content = diskRaw;
+                doc.lastSavedHash = diskHash;
+                doc.lastSavedContent = diskRaw;
+                doc.revisionNum += 1;
+              } else if (doc.dirty && diskHash !== doc.lastSavedHash) {
+                doc.externalModified = true;
+              } else if (doc.lastSavedContent === undefined) {
+                doc.lastSavedContent = diskRaw;
+              }
             }
             // Do not carry transient in-memory AI undo banner across server process restarts
             doc.lastAiEdit = null;
@@ -1670,6 +1866,24 @@ export class DocumentStore {
     if (doc.filePath.startsWith('antigravity-file://')) return;
     if (!fs.existsSync(doc.filePath)) return;
     try {
+      const kind = doc.docKind ?? detectDocumentKind(doc.filePath);
+      if (kind === 'image' || OPENABLE_IMAGE_EXT_RE.test(doc.filePath)) {
+        const st = fs.statSync(doc.filePath);
+        const sig = `${st.mtimeMs}:${st.size}`;
+        if (sig !== doc.lastSavedHash) {
+          doc.docKind = 'image';
+          doc.imageMeta = {
+            mimeType: inferImageMimeType(doc.filePath),
+            byteSize: st.size,
+            mtimeMs: st.mtimeMs,
+          };
+          doc.lastSavedHash = sig;
+          doc.revisionNum += 1;
+          doc.updatedAt = new Date().toISOString();
+          this.schedulePersistDoc(doc);
+        }
+        return;
+      }
       const diskRaw = fs.readFileSync(doc.filePath, 'utf8');
       const diskHash = sha256(diskRaw);
       if (diskHash !== doc.lastSavedHash) {
@@ -1739,6 +1953,57 @@ export class DocumentStore {
     return this.getSnapshot(session.sessionId);
   }
 
+  dismissBackgroundNotice(sessionId?: string, noticeId?: string): DocumentSnapshot {
+    const session = this.ensureSession(sessionId);
+    if (!noticeId || session.pendingBackgroundNotice?.id === noticeId) {
+      session.pendingBackgroundNotice = null;
+      this.emitSessionChange(session.sessionId);
+    }
+    const doc = session.activeDocId ? (this.docs.get(session.activeDocId) ?? null) : null;
+    return this.toSnapshot(session, doc);
+  }
+
+  openFileSmart(
+    filePath: string,
+    opts?: {
+      sessionId?: string;
+      createIfMissing?: boolean;
+      allowOutsideWorkspace?: boolean;
+      smartNonIntrusive?: boolean;
+    }
+  ): DocumentSnapshot {
+    const session = this.ensureSession(opts?.sessionId);
+    const rawTarget = path.isAbsolute(filePath)
+      ? filePath
+      : path.resolve(session.currentDir, filePath);
+    const resolved = normalizeCanonicalPath(rawTarget);
+    const activeDoc = session.activeDocId ? (this.docs.get(session.activeDocId) ?? null) : null;
+
+    const isActivelyWriting =
+      Boolean(opts?.smartNonIntrusive) &&
+      Boolean(activeDoc) &&
+      !isSameFsPath(activeDoc!.filePath, resolved) &&
+      (activeDoc!.dirty ||
+        Boolean(session.lastUserTypingAtMs && Date.now() - session.lastUserTypingAtMs < 10_000));
+
+    if (isActivelyWriting && fs.existsSync(resolved)) {
+      assertEditableDocumentPath(resolved);
+      const kind = detectDocumentKind(resolved);
+      session.pendingBackgroundNotice = {
+        id: `bg_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+        filePath: resolved,
+        title: path.basename(resolved),
+        kind: kind === 'image' ? 'image' : 'document',
+        createdAt: new Date().toISOString(),
+      };
+      this.pushRecent(resolved);
+      this.emitSessionChange(session.sessionId);
+      return this.toSnapshot(session, activeDoc);
+    }
+
+    return this.openFile(filePath, opts);
+  }
+
   openFile(
     filePath: string,
     opts?: { sessionId?: string; createIfMissing?: boolean; allowOutsideWorkspace?: boolean }
@@ -1782,6 +2047,16 @@ export class DocumentStore {
       this.refreshExternalStatus(existing);
       if (session.activeDocId !== docId) {
         session.liveSelection = null;
+        session.viewport =
+          existing.docKind === 'image'
+            ? { fromLine: 1, toLine: 1, mode: 'image', updatedAt: new Date().toISOString() }
+            : { fromLine: 1, toLine: 25, mode: this.settings.defaultMode, updatedAt: new Date().toISOString() };
+      }
+      if (
+        session.pendingBackgroundNotice &&
+        isSameFsPath(session.pendingBackgroundNotice.filePath, resolved)
+      ) {
+        session.pendingBackgroundNotice = null;
       }
       session.activeDocId = docId;
       if (isWithinRoot(path.dirname(resolved), session.workspaceRoot)) {
@@ -1795,15 +2070,36 @@ export class DocumentStore {
       return this.toSnapshot(session, existing);
     }
 
+    const docKind = detectDocumentKind(resolved);
     let content = '';
+    let imageMeta: ImageFileMeta | null = null;
+    let lastSavedHash = '';
     let eol: '\r\n' | '\n' = process.platform === 'win32' ? '\r\n' : '\n';
-    if (fs.existsSync(resolved)) {
+
+    if (docKind === 'image') {
+      if (!fs.existsSync(resolved)) {
+        throw new Error(`Image file not found: ${resolved}`);
+      }
+      const st = fs.statSync(resolved);
+      imageMeta = {
+        mimeType: inferImageMimeType(resolved),
+        byteSize: st.size,
+        mtimeMs: st.mtimeMs,
+      };
+      lastSavedHash = `${st.mtimeMs}:${st.size}`;
+    } else if (fs.existsSync(resolved)) {
       content = fs.readFileSync(resolved, 'utf8');
       eol = detectEol(content);
+      lastSavedHash = sha256(content);
     } else if (opts?.createIfMissing) {
       fs.mkdirSync(path.dirname(resolved), { recursive: true });
-      content = applyEol(`# ${path.basename(resolved, path.extname(resolved))}\n\n`, eol);
+      const initialBody =
+        docKind === 'plaintext'
+          ? ''
+          : `# ${path.basename(resolved, path.extname(resolved))}\n\n`;
+      content = applyEol(initialBody, eol);
       atomicWriteFileSync(resolved, content);
+      lastSavedHash = sha256(content);
       this.invalidateDirCache(path.dirname(resolved));
     } else {
       throw new Error(`File not found: ${resolved}`);
@@ -1812,19 +2108,21 @@ export class DocumentStore {
     const now = new Date().toISOString();
     const doc: InternalDoc = {
       docId,
+      docKind,
+      imageMeta,
       filePath: resolved,
       title: path.basename(resolved),
       content,
       eol,
       revisionNum: 1,
       dirty: false,
-      lastSavedHash: sha256(content),
-      lastSavedContent: content,
+      lastSavedHash,
+      lastSavedContent: docKind === 'image' ? undefined : content,
       lastSavedAt: now,
       externalModified: false,
       diskConflict: null,
       diskConflictContent: null,
-      revHistory: content.length <= 500_000 ? [{ rev: 'rev-1', content }] : [],
+      revHistory: docKind !== 'image' && content.length <= 500_000 ? [{ rev: 'rev-1', content }] : [],
       updatedAt: now,
       selection: null,
       pendingProposal: null,
@@ -1832,6 +2130,16 @@ export class DocumentStore {
     this.docs.set(docId, doc);
     session.activeDocId = docId;
     session.liveSelection = null;
+    session.viewport =
+      docKind === 'image'
+        ? { fromLine: 1, toLine: 1, mode: 'image', updatedAt: now }
+        : { fromLine: 1, toLine: 25, mode: this.settings.defaultMode, updatedAt: now };
+    if (
+      session.pendingBackgroundNotice &&
+      isSameFsPath(session.pendingBackgroundNotice.filePath, resolved)
+    ) {
+      session.pendingBackgroundNotice = null;
+    }
     if (isWithinRoot(path.dirname(resolved), session.workspaceRoot)) {
       session.currentDir = path.dirname(resolved);
     }
@@ -1870,14 +2178,15 @@ export class DocumentStore {
     if (!isWithinRoot(targetPath, session.workspaceRoot)) {
       throw new Error(`文件名不能跳出当前工作区根目录（${session.workspaceRoot}）`);
     }
-    assertEditableDocumentPath(targetPath);
+    assertEditableDocumentPath(targetPath, {}, false);
     if (fs.existsSync(targetPath)) {
       throw new Error(`文件已存在：${cleanName}（为避免误覆盖，请直接点击打开或换一个文件名）`);
     }
 
     const baseTitle = path.basename(cleanName, path.extname(cleanName));
     const eol: '\r\n' | '\n' = process.platform === 'win32' ? '\r\n' : '\n';
-    const content = applyEol(params.initialContent ?? `# ${baseTitle}\n\n`, eol);
+    const defaultBody = /\.txt$/i.test(cleanName) ? '' : `# ${baseTitle}\n\n`;
+    const content = applyEol(params.initialContent ?? defaultBody, eol);
     atomicWriteFileSync(targetPath, content);
     this.invalidateDirCache(dir);
     return this.openFile(targetPath, { sessionId: session.sessionId, createIfMissing: false });
@@ -2349,6 +2658,10 @@ export class DocumentStore {
     }
     const doc = this.docs.get(docId);
     if (!doc) return false;
+    if (doc.docKind === 'image' || OPENABLE_IMAGE_EXT_RE.test(doc.filePath)) {
+      doc.dirty = false;
+      return false;
+    }
     if (doc.diskConflict && !forceOverwriteConflict) {
       return false;
     }
@@ -2516,6 +2829,8 @@ export class DocumentStore {
     content?: string;
     expectedRevision?: string;
     selection?: SelectionInfo | null;
+    viewport?: ViewportInfo | null;
+    isUserTyping?: boolean;
     nativeContextActive?: boolean;
     forceSelectionInject?: boolean;
     pendingDirective?: PendingHookDirective | null;
@@ -2529,6 +2844,12 @@ export class DocumentStore {
     const session = this.ensureSession(params.sessionId);
     if (params.nativeContextActive !== undefined) {
       session.nativeContextActive = params.nativeContextActive;
+    }
+    if (params.viewport !== undefined) {
+      session.viewport = params.viewport;
+    }
+    if (params.isUserTyping) {
+      session.lastUserTypingAtMs = Date.now();
     }
     if (params.forceSelectionInject) {
       this.resetInjectedSelectionTrack(session.sessionId);
@@ -3165,6 +3486,8 @@ export class DocumentStore {
         this.aiUndoBuffers.delete(doc.docId);
         return this.toSnapshot(session, doc);
       }
+      const undoSummary = doc.lastAiEdit.summary;
+      const undoId = doc.lastAiEdit.id;
       this.recordRevisionBase(doc);
       doc.content = applyEol(undoBuf.beforeContent, doc.eol ?? '\n');
       doc.revisionNum += 1;
@@ -3172,6 +3495,15 @@ export class DocumentStore {
       this.aiUndoBuffers.delete(doc.docId);
       this.recordRevisionBase(doc);
       doc.dirty = true;
+      session.lastReviewFeedback = {
+        id: `${undoId}_undo`,
+        decision: 'undo_ai',
+        docPath: doc.filePath,
+        docTitle: doc.title,
+        summary: undoSummary,
+        decidedAt: new Date().toISOString(),
+      };
+      this.writeSessionFocusFile(session, doc);
       this.flushDocToDisk(doc.docId);
       return this.toSnapshot(session, doc);
     }
@@ -3187,6 +3519,8 @@ export class DocumentStore {
     if (!doc.pendingProposal) {
       return this.toSnapshot(session, doc);
     }
+
+    const decidedProposal = doc.pendingProposal;
 
     if (decision === 'accept') {
       const proposal = doc.pendingProposal;
@@ -3214,11 +3548,29 @@ export class DocumentStore {
       doc.lastAiEdit = null;
       this.aiUndoBuffers.delete(doc.docId);
       doc.dirty = true;
+      session.lastReviewFeedback = {
+        id: decidedProposal.id,
+        decision: 'accept',
+        docPath: doc.filePath,
+        docTitle: doc.title,
+        summary: decidedProposal.summary,
+        decidedAt: new Date().toISOString(),
+      };
+      this.writeSessionFocusFile(session, doc);
       this.flushDocToDisk(doc.docId);
       return this.toSnapshot(session, doc);
     }
 
     doc.pendingProposal = null;
+    session.lastReviewFeedback = {
+      id: decidedProposal.id,
+      decision: 'reject',
+      docPath: doc.filePath,
+      docTitle: doc.title,
+      summary: decidedProposal.summary,
+      decidedAt: new Date().toISOString(),
+    };
+    this.writeSessionFocusFile(session, doc);
     this.persistDocNow(doc);
     this.emitDocChange(doc.docId);
     return this.toSnapshot(session, doc);

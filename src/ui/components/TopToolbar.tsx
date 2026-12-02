@@ -1,16 +1,26 @@
+/**
+ * [INPUT]: 依赖 react、lucide-react、HeaderRightCluster.tsx 与 RefinedTranslateCascader.tsx
+ * [OUTPUT]: 对外提供 TopToolbar 顶部文档栏组件，在独立窗口模式下渲染纯纸面书眉（单屏去重文件名、分屏显格名与关格键、全局按钮交由壳层托管），嵌入式模式下保持原版单层顶栏
+ * [POS]: src/ui/components 的打开文档状态顶部工具栏 / 纸面书眉
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpenCheck,
+  ChevronLeft,
   ChevronRight,
   CopyPlus,
   FileText,
   FolderOpen,
+  Image as ImageIcon,
   ListTree,
   MessageSquarePlus,
   MoreHorizontal,
   RotateCcw,
   Sparkles,
+  X,
 } from 'lucide-react';
 import type {
   DirectoryEntry,
@@ -40,6 +50,10 @@ interface TopToolbarProps {
   settingsOpen: boolean;
   hasUpdate?: boolean;
   latestVersion?: string | null;
+  shellManaged?: boolean;
+  hasMultiplePanes?: boolean;
+  isImageDoc?: boolean;
+  onClosePane?: () => void;
   onToggleSettings: () => void;
   onModeChange: (mode: EditorMode) => void;
   onOptimizeCjk: () => void;
@@ -50,6 +64,7 @@ interface TopToolbarProps {
   onSaveCopy: (targetPath: string) => void;
   onRequestStartChat?: () => void;
   onToggleToc?: () => void;
+  onSpawnNewWindow?: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = React.memo(({
@@ -68,6 +83,10 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(({
   settingsOpen,
   hasUpdate = false,
   latestVersion = null,
+  shellManaged = false,
+  hasMultiplePanes = false,
+  isImageDoc = false,
+  onClosePane,
   onToggleSettings,
   onModeChange,
   onOptimizeCjk,
@@ -78,6 +97,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(({
   onSaveCopy,
   onRequestStartChat,
   onToggleToc,
+  onSpawnNewWindow,
 }) => {
   const { m, fmt } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -119,76 +139,122 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(({
 
   const statusLabel = dirty || saving ? m.toolbar.savingStatus : m.toolbar.savedStatus;
 
+  const showDocTitleInBar = !shellManaged || hasMultiplePanes;
+
   return (
     <>
-      <div className="vmark-toolbar">
+      <div className={shellManaged ? 'jmark-pane-header' : 'vmark-toolbar'}>
         <div className="vmark-toolbar-group" style={{ flex: 1, minWidth: 0 }}>
           <button
             type="button"
-            className="vmark-btn"
+            className={shellManaged ? 'jmark-ghost-btn' : 'vmark-btn'}
             title={m.toolbar.backToDirTitle}
             onClick={onBackToWorkspace}
           >
-            <ArrowLeft size={13} />
-            <span>{m.toolbar.backToDir}</span>
+            {shellManaged ? <ChevronLeft size={14} /> : <ArrowLeft size={13} />}
+            {(!shellManaged || !hasMultiplePanes) && <span>{m.toolbar.backToDir}</span>}
           </button>
 
-          <div
-            className="vmark-doc-title"
-            title={`${filePath ?? title} · ${statusLabel} (${revision})`}
-          >
-            <FileText size={13} style={{ flexShrink: 0 }} />
-            <span className="vmark-doc-name">{title}</span>
-            {isArtifactFile && (
-              <span
-                className="vmark-pill-tag"
-                title={
-                  filePath
-                    ? fmt(m.toolbar.artifactMountedTitle, { path: filePath })
-                    : m.toolbar.artifactTag
-                }
+          {showDocTitleInBar ? (
+            <div
+              className="vmark-doc-title"
+              title={`${filePath ?? title} · ${statusLabel} (${revision})`}
+            >
+              {isImageDoc ? (
+                <ImageIcon size={13} style={{ flexShrink: 0, opacity: 0.78 }} />
+              ) : (
+                <FileText size={13} style={{ flexShrink: 0, opacity: 0.78 }} />
+              )}
+              <span className="vmark-doc-name">{title}</span>
+              {isArtifactFile && (
+                <span
+                  className="vmark-pill-tag"
+                  title={
+                    filePath
+                      ? fmt(m.toolbar.artifactMountedTitle, { path: filePath })
+                      : m.toolbar.artifactTag
+                  }
+                >
+                  {m.toolbar.artifactTag}
+                </span>
+              )}
+              {isExternalPath && (
+                <span
+                  className="vmark-pill-tag"
+                  title={
+                    filePath
+                      ? fmt(m.toolbar.externalPathMountedTitle, { path: filePath })
+                      : m.toolbar.externalViewTitle
+                  }
+                >
+                  {m.toolbar.externalTag}
+                </span>
+              )}
+              <span className={`vmark-dot ${dirty || saving ? 'dirty' : 'clean'}`} />
+            </div>
+          ) : (
+            (isArtifactFile || isExternalPath) && (
+              <div
+                className="jmark-pane-badges"
+                title={`${filePath ?? title} · ${statusLabel} (${revision})`}
               >
-                {m.toolbar.artifactTag}
-              </span>
-            )}
-            {isExternalPath && (
-              <span
-                className="vmark-pill-tag"
-                title={
-                  filePath
-                    ? fmt(m.toolbar.externalPathMountedTitle, { path: filePath })
-                    : m.toolbar.externalViewTitle
-                }
-              >
-                {m.toolbar.externalTag}
-              </span>
-            )}
-            <span className={`vmark-dot ${dirty || saving ? 'dirty' : 'clean'}`} />
-          </div>
+                {isArtifactFile && (
+                  <span
+                    className="vmark-pill-tag"
+                    title={
+                      filePath
+                        ? fmt(m.toolbar.artifactMountedTitle, { path: filePath })
+                        : m.toolbar.artifactTag
+                    }
+                  >
+                    {m.toolbar.artifactTag}
+                  </span>
+                )}
+                {isExternalPath && (
+                  <span
+                    className="vmark-pill-tag"
+                    title={
+                      filePath
+                        ? fmt(m.toolbar.externalPathMountedTitle, { path: filePath })
+                        : m.toolbar.externalViewTitle
+                    }
+                  >
+                    {m.toolbar.externalTag}
+                  </span>
+                )}
+              </div>
+            )
+          )}
         </div>
 
         <div className="vmark-toolbar-group" style={{ flexShrink: 0 }}>
-          <div className="vmark-segmented" role="tablist" aria-label={m.toolbar.modeAriaLabel}>
-            <button
-              type="button"
-              className={mode === 'wysiwyg' ? 'active' : ''}
-              onClick={() => onModeChange('wysiwyg')}
+          {!isImageDoc && (
+            <div
+              className={`vmark-segmented ${shellManaged ? 'is-paper' : ''}`}
+              role="tablist"
+              aria-label={m.toolbar.modeAriaLabel}
             >
-              {m.toolbar.modeWysiwyg}
-            </button>
-            <button
-              type="button"
-              className={mode === 'source' ? 'active' : ''}
-              onClick={() => onModeChange('source')}
-            >
-              {m.toolbar.modeSource}
-            </button>
-          </div>
+              <button
+                type="button"
+                className={mode === 'wysiwyg' ? 'active' : ''}
+                onClick={() => onModeChange('wysiwyg')}
+              >
+                {m.toolbar.modeWysiwyg}
+              </button>
+              <button
+                type="button"
+                className={mode === 'source' ? 'active' : ''}
+                onClick={() => onModeChange('source')}
+              >
+                {m.toolbar.modeSource}
+              </button>
+            </div>
+          )}
 
           <div className="vmark-menu-wrap" ref={menuRef}>
             <button
               type="button"
-              className="vmark-btn"
+              className={shellManaged ? 'jmark-ghost-icon-btn' : 'vmark-btn'}
               title={m.toolbar.moreActionsTitle}
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
@@ -209,65 +275,69 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(({
                   />
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      className="vmark-dropdown-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOptimizeCjk();
-                      }}
-                    >
-                      <Sparkles size={13} />
-                      <span>{m.toolbar.optimizeTypography}</span>
-                      <span className="vmark-dropdown-kbd">{getShortcutLabels().cjkFormat}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="vmark-dropdown-item"
-                      disabled={!canRollbackCjk}
-                      title={
-                        canRollbackCjk
-                          ? m.toolbar.rollbackReadyTitle
-                          : m.toolbar.rollbackDisabledTitle
-                      }
-                      onClick={() => {
-                        if (!canRollbackCjk) return;
-                        setMenuOpen(false);
-                        onRollbackCjk();
-                      }}
-                    >
-                      <RotateCcw size={13} />
-                      <span>{m.toolbar.rollbackTypography}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="vmark-dropdown-item"
-                      disabled={!canRefinedTranslate}
-                      title={m.toolbar.refinedTranslateTitle}
-                      onClick={() => {
-                        if (!canRefinedTranslate) return;
-                        setMenuStage('refined');
-                      }}
-                    >
-                      <BookOpenCheck size={13} />
-                      <span>{m.toolbar.refinedTranslateMenu}</span>
-                      <ChevronRight size={13} style={{ marginLeft: 'auto', opacity: 0.65 }} />
-                    </button>
-                    <div className="vmark-dropdown-sep" />
-                    {onToggleToc && (
-                      <button
-                        type="button"
-                        data-toc-trigger="true"
-                        className="vmark-dropdown-item"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onToggleToc();
-                        }}
-                      >
-                        <ListTree size={13} />
-                        <span>{m.statsToc.outlineMenuLabel}</span>
-                        <span className="vmark-dropdown-kbd">{getShortcutLabels().tocOutline}</span>
-                      </button>
+                    {!isImageDoc && (
+                      <>
+                        <button
+                          type="button"
+                          className="vmark-dropdown-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onOptimizeCjk();
+                          }}
+                        >
+                          <Sparkles size={13} />
+                          <span>{m.toolbar.optimizeTypography}</span>
+                          <span className="vmark-dropdown-kbd">{getShortcutLabels().cjkFormat}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="vmark-dropdown-item"
+                          disabled={!canRollbackCjk}
+                          title={
+                            canRollbackCjk
+                              ? m.toolbar.rollbackReadyTitle
+                              : m.toolbar.rollbackDisabledTitle
+                          }
+                          onClick={() => {
+                            if (!canRollbackCjk) return;
+                            setMenuOpen(false);
+                            onRollbackCjk();
+                          }}
+                        >
+                          <RotateCcw size={13} />
+                          <span>{m.toolbar.rollbackTypography}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="vmark-dropdown-item"
+                          disabled={!canRefinedTranslate}
+                          title={m.toolbar.refinedTranslateTitle}
+                          onClick={() => {
+                            if (!canRefinedTranslate) return;
+                            setMenuStage('refined');
+                          }}
+                        >
+                          <BookOpenCheck size={13} />
+                          <span>{m.toolbar.refinedTranslateMenu}</span>
+                          <ChevronRight size={13} style={{ marginLeft: 'auto', opacity: 0.65 }} />
+                        </button>
+                        <div className="vmark-dropdown-sep" />
+                        {onToggleToc && (
+                          <button
+                            type="button"
+                            data-toc-trigger="true"
+                            className="vmark-dropdown-item"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onToggleToc();
+                            }}
+                          >
+                            <ListTree size={13} />
+                            <span>{m.statsToc.outlineMenuLabel}</span>
+                            <span className="vmark-dropdown-kbd">{getShortcutLabels().tocOutline}</span>
+                          </button>
+                        )}
+                      </>
                     )}
                     {onRequestStartChat && filePath && (
                       <button
@@ -283,14 +353,16 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(({
                         <span>{m.startChat.toolbarMenuStartChat}</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="vmark-dropdown-item"
-                      onClick={handleOpenSaveCopy}
-                    >
-                      <CopyPlus size={13} />
-                      <span>{m.toolbar.saveAsCopyMenu}</span>
-                    </button>
+                    {!isImageDoc && (
+                      <button
+                        type="button"
+                        className="vmark-dropdown-item"
+                        onClick={handleOpenSaveCopy}
+                      >
+                        <CopyPlus size={13} />
+                        <span>{m.toolbar.saveAsCopyMenu}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="vmark-dropdown-item"
@@ -341,13 +413,28 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(({
             )}
           </div>
 
-          <HeaderRightCluster
-            transportKind={transportKind}
-            settingsOpen={settingsOpen}
-            hasUpdate={hasUpdate}
-            latestVersion={latestVersion}
-            onToggleSettings={onToggleSettings}
-          />
+          {shellManaged && hasMultiplePanes && onClosePane && (
+            <button
+              type="button"
+              className="jmark-ghost-icon-btn"
+              onClick={onClosePane}
+              title="关闭此分屏格"
+              aria-label="关闭此分屏格"
+            >
+              <X size={13} />
+            </button>
+          )}
+
+          {!shellManaged && (
+            <HeaderRightCluster
+              transportKind={transportKind}
+              settingsOpen={settingsOpen}
+              hasUpdate={hasUpdate}
+              latestVersion={latestVersion}
+              onToggleSettings={onToggleSettings}
+              onSpawnNewWindow={onSpawnNewWindow}
+            />
+          )}
         </div>
       </div>
 

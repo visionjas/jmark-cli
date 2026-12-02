@@ -1,7 +1,15 @@
+/**
+ * [INPUT]: 依赖 node:fs、node:os、node:path、node:url，处理跨平台文件系统路径与安全白名单
+ * [OUTPUT]: 对外提供 EDITABLE_EXT_RE、OPENABLE_IMAGE_EXT_RE、OPENABLE_DOC_OR_IMAGE_EXT_RE、detectDocumentKind、inferImageMimeType、assertEditableDocumentPath 等路径工具
+ * [POS]: src/server 的文件系统边界守卫层，保护工作区隔离与文件类型安全
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { DocumentKind } from '../shared/protocol.js';
 
 export interface PlatformPathEnv {
   isWin32?: boolean;
@@ -15,6 +23,32 @@ const WIN_RESERVED_CHARS_RE = /[<>:"/\\|?*\x00-\x1f]/;
 const WIN_RESERVED_DEVICE_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 export const EDITABLE_EXT_RE = /\.(md|markdown|mdx|txt)$/i;
+export const OPENABLE_IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
+export const OPENABLE_DOC_OR_IMAGE_EXT_RE =
+  /\.(md|markdown|mdx|txt|png|jpe?g|webp|gif|svg|avif|bmp)$/i;
+
+const IMAGE_EXT_MIME_MAP: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+};
+
+export function detectDocumentKind(filePath?: string | null): DocumentKind {
+  if (!filePath) return 'markdown';
+  if (OPENABLE_IMAGE_EXT_RE.test(filePath)) return 'image';
+  if (/\.txt$/i.test(filePath)) return 'plaintext';
+  return 'markdown';
+}
+
+export function inferImageMimeType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  return IMAGE_EXT_MIME_MAP[ext] ?? 'application/octet-stream';
+}
 
 /**
  * Resolve symlinks and on-disk casing for the deepest existing ancestor when running on real host FS.
@@ -143,7 +177,11 @@ export function isInternalPluginOrHiddenDirPlatform(
  * Enforce that Amark only opens/edits Markdown & plain-text prose documents,
  * blocking arbitrary dotfiles, credentials, shell rc files, or binaries.
  */
-export function assertEditableDocumentPath(filePath: string, env: PlatformPathEnv = {}): void {
+export function assertEditableDocumentPath(
+  filePath: string,
+  env: PlatformPathEnv = {},
+  allowImages = true
+): void {
   if (filePath.startsWith('antigravity-file://')) return;
   const isWin32 = env.isWin32 ?? process.platform === 'win32';
   const pathMod = env.pathMod ?? (isWin32 ? path.win32 : path);
@@ -151,8 +189,11 @@ export function assertEditableDocumentPath(filePath: string, env: PlatformPathEn
   if (base.startsWith('.')) {
     throw new Error(`出于安全保护，禁止在编辑器中打开隐藏配置文件：${base}`);
   }
-  if (!EDITABLE_EXT_RE.test(base)) {
-    throw new Error(`仅支持打开 Markdown 或纯文本文档（.md / .markdown / .mdx / .txt）：${base}`);
+  const allowedRe = allowImages ? OPENABLE_DOC_OR_IMAGE_EXT_RE : EDITABLE_EXT_RE;
+  if (!allowedRe.test(base)) {
+    throw new Error(
+      `仅支持打开 Markdown 或纯文本文档及主流图片（.md / .markdown / .mdx / .txt / .png / .jpg / .webp / .svg）：${base}`
+    );
   }
   const slashLower = filePath.replace(/\\/g, '/').toLowerCase();
   if (

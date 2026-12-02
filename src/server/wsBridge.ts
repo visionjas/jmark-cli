@@ -1,14 +1,40 @@
+/**
+ * [INPUT]: 依赖 node:http、ws、DocumentStore、mediaResolver.ts、vendorAssets.ts 与 daemonHttpRoutes.ts
+ * [OUTPUT]: 对外提供 WsBridgeServer，统一承载本地 WebSocket 实时状态同步、媒体流与独立窗口 / 守护进程 HTTP 网关
+ * [POS]: src/server 的核心本地网络网关，连接后台 DocumentStore 与右侧独立写作台窗口
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import crypto from 'node:crypto';
 import http from 'node:http';
+import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { DocumentStore } from './documentStore.js';
 import type { WsClientMessage, WsServerMessage } from '../shared/protocol.js';
 import { resolvePreviewCanvas, resolvePreviewMedia } from './mediaResolver.js';
 import { loadMermaidVendorAssetAsync } from './vendorAssets.js';
+import { handleStandaloneAndDaemonHttp } from './daemonHttpRoutes.js';
+import { buildStandaloneAppUrl } from './daemonLock.js';
+import { pickNativeDirectory, pickNativeFile } from './nativeDialog.js';
+import { launchStandaloneWindow } from './windowLauncher.js';
+
+export interface WsBridgeOptions {
+  uiDir?: string;
+  resolveHtml?: () => string;
+  dataDir?: string;
+  requestShutdown?: () => void;
+  token?: string;
+  mediaToken?: string;
+  preferredPort?: number;
+}
 
 export class WsBridgeServer {
   private readonly store: DocumentStore;
   private readonly uiDir?: string;
+  private readonly resolveHtmlFn?: () => string;
+  private readonly dataDir?: string;
+  private readonly requestShutdownFn?: () => void;
+  private readonly preferredPort: number;
   private readonly token: string;
   private readonly mediaToken: string;
   private readonly httpServer: http.Server;
@@ -18,11 +44,15 @@ export class WsBridgeServer {
   private unsubscribe?: () => void;
   private port = 0;
 
-  constructor(store: DocumentStore, options?: { uiDir?: string }) {
+  constructor(store: DocumentStore, options?: WsBridgeOptions) {
     this.store = store;
     this.uiDir = options?.uiDir;
-    this.token = crypto.randomBytes(32).toString('hex');
-    this.mediaToken = crypto.randomBytes(32).toString('hex');
+    this.resolveHtmlFn = options?.resolveHtml;
+    this.dataDir = options?.dataDir;
+    this.requestShutdownFn = options?.requestShutdown;
+    this.preferredPort = options?.preferredPort ?? 0;
+    this.token = options?.token || crypto.randomBytes(32).toString('hex');
+    this.mediaToken = options?.mediaToken || crypto.randomBytes(32).toString('hex');
     this.httpServer = http.createServer((req, res) => {
       void this.handleHttpRequest(req, res);
     });
@@ -60,14 +90,12 @@ export class WsBridgeServer {
     };
 
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, commonCorsHeaders);
+      res.writeHead(204, {
+        ...commonCorsHeaders,
+        'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      });
       res.end();
-      return;
-    }
-
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, commonCorsHeaders);
-      res.end('Method Not Allowed');
       return;
     }
 
@@ -77,6 +105,31 @@ export class WsBridgeServer {
     } catch {
       res.writeHead(400, commonCorsHeaders);
       res.end('Bad Request');
+      return;
+    }
+
+    if (
+      await handleStandaloneAndDaemonHttp(req, res, parsed, commonCorsHeaders, {
+        store: this.store,
+        port: this.port,
+        token: this.token,
+        mediaToken: this.mediaToken,
+        getActiveClientCount: () => this.clientSessions.size,
+        resolveHtml: () =>
+          this.resolveHtmlFn
+            ? this.resolveHtmlFn()
+            : '<!doctype html><html><body>JMark UI not configured</body></html>',
+        constantTimeEquals: (c, e) => this.constantTimeEquals(c, e),
+        dataDir: this.dataDir,
+        requestShutdown: this.requestShutdownFn,
+      })
+    ) {
+      return;
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, commonCorsHeaders);
+      res.end('Method Not Allowed');
       return;
     }
 
@@ -134,7 +187,7 @@ export class WsBridgeServer {
         res.writeHead(304, {
           ...commonCorsHeaders,
           ETag: media.etag,
-          'Cache-Control': 'private, max-age=300',
+          'Cache-Control': 'no-cache',
         });
         res.end();
         return;
@@ -144,7 +197,7 @@ export class WsBridgeServer {
         ...commonCorsHeaders,
         'Content-Type': media.mimeType,
         'Content-Length': media.buffer.byteLength,
-        'Cache-Control': 'private, max-age=300',
+        'Cache-Control': 'no-cache',
       };
       if (media.etag) {
         headers.ETag = media.etag;
@@ -290,18 +343,31 @@ export class WsBridgeServer {
     return this.mediaToken;
   }
 
+  getActiveClientCount(): number {
+    return this.clientSessions.size;
+  }
+
   async start(): Promise<number> {
     await new Promise<void>((resolve, reject) => {
-      this.httpServer.once('error', reject);
-      this.httpServer.listen(0, '127.0.0.1', () => {
-        const addr = this.httpServer.address();
-        if (addr && typeof addr === 'object') {
-          this.port = addr.port;
-          resolve();
-        } else {
-          reject(new Error('Failed to bind local HTTP/WebSocket port'));
-        }
-      });
+      const tryListen = (portToTry: number) => {
+        this.httpServer.once('error', (err: NodeJS.ErrnoException) => {
+          if (portToTry !== 0 && err.code === 'EADDRINUSE') {
+            tryListen(0);
+            return;
+          }
+          reject(err);
+        });
+        this.httpServer.listen(portToTry, '127.0.0.1', () => {
+          const addr = this.httpServer.address();
+          if (addr && typeof addr === 'object') {
+            this.port = addr.port;
+            resolve();
+          } else {
+            reject(new Error('Failed to bind local HTTP/WebSocket port'));
+          }
+        });
+      };
+      tryListen(this.preferredPort);
     });
 
     this.unsubscribe = this.store.subscribe((sessionId, snapshot, originClientId) => {
@@ -422,6 +488,8 @@ export class WsBridgeServer {
             content: msg.content,
             expectedRevision: msg.expectedRevision,
             selection: msg.selection,
+            viewport: msg.viewport,
+            isUserTyping: msg.isUserTyping,
             nativeContextActive: msg.nativeContextActive,
             forceSelectionInject: msg.forceSelectionInject,
             pendingDirective: msg.pendingDirective,
@@ -436,6 +504,84 @@ export class WsBridgeServer {
             conflict: res.conflict,
             snapshot: res.conflict ? res.snapshot : undefined,
           });
+          break;
+        }
+        case 'dismiss_background_notice': {
+          const sid = this.resolveMsgSession(ws, msg.sessionId);
+          const snapshot = this.store.dismissBackgroundNotice(sid, msg.noticeId);
+          this.send(ws, { type: 'state', snapshot });
+          break;
+        }
+        case 'focus_window': {
+          const sid = this.resolveMsgSession(ws, msg.sessionId);
+          this.store.focusWindowSession(sid);
+          break;
+        }
+        case 'spawn_window': {
+          const curSid = this.resolveMsgSession(ws, msg.sessionId);
+          const curSnap = this.store.getSnapshot(curSid);
+          const newSid = this.store.allocateWindowSessionId();
+          const targetWs = msg.workspaceDir || curSnap.workspace.workspaceRoot;
+          if (targetWs) {
+            this.store.bindSessionWorkspace(newSid, targetWs);
+          }
+          if (msg.filePath) {
+            this.store.openFile(msg.filePath, {
+              sessionId: newSid,
+              allowOutsideWorkspace: true,
+            });
+          }
+          const newUrl = buildStandaloneAppUrl(this.port, this.token, newSid);
+          launchStandaloneWindow(newUrl, {
+            force: true,
+            profileDir: this.dataDir ? path.join(this.dataDir, 'window-profile') : undefined,
+          });
+          break;
+        }
+        case 'switch_project': {
+          const sid = this.resolveMsgSession(ws, msg.sessionId);
+          const snapshot = this.store.switchWindowWorkspace(msg.workspaceDir, sid);
+          this.send(ws, { type: 'state', snapshot });
+          break;
+        }
+        case 'project_shelf': {
+          const sid = this.resolveMsgSession(ws, msg.sessionId);
+          const snapshot =
+            msg.action === 'pin'
+              ? this.store.pinProject(msg.workspaceDir, msg.name, sid)
+              : this.store.unpinProject(msg.workspaceDir, sid);
+          this.send(ws, { type: 'state', snapshot });
+          break;
+        }
+        case 'pick_native_path': {
+          const sid = this.resolveMsgSession(ws, msg.sessionId);
+          const curSnap = this.store.getSnapshot(sid);
+          const defaultDir = curSnap.workspace?.currentDir || curSnap.workspace?.workspaceRoot;
+          if (msg.kind === 'directory') {
+            const picked = await pickNativeDirectory(defaultDir);
+            if (!picked.ok) {
+              throw new Error(picked.error || '选择文件夹失败');
+            }
+            if (!picked.canceled && picked.path) {
+              if (msg.pinToShelf !== false) {
+                this.store.pinProject(picked.path, undefined, sid);
+              }
+              const snapshot = this.store.switchWindowWorkspace(picked.path, sid);
+              this.send(ws, { type: 'state', snapshot });
+            }
+          } else {
+            const picked = await pickNativeFile(defaultDir);
+            if (!picked.ok) {
+              throw new Error(picked.error || '选择文件失败');
+            }
+            if (!picked.canceled && picked.path) {
+              const snapshot = this.store.openFile(picked.path, {
+                sessionId: sid,
+                allowOutsideWorkspace: true,
+              });
+              this.send(ws, { type: 'state', snapshot });
+            }
+          }
           break;
         }
         case 'pin_add': {

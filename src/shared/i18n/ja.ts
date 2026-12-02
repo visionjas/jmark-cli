@@ -1,9 +1,16 @@
+/**
+ * [INPUT]: 依赖 zh-CN.ts 的 AmarkMessages 类型契约
+ * [OUTPUT]: 对外提供 JA_MESSAGES（JMark 日文界面文案词典）
+ * [POS]: src/shared/i18n 的日文语言包实现
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import type { AmarkMessages } from './zh-CN.js';
 
 export const JA_MESSAGES: AmarkMessages = {
   header: {
     settings: '設定',
-    openSettingsTitle: 'Amark 設定を開く',
+    openSettingsTitle: 'JMark 設定を開く',
     closeSettingsTitle: '設定を閉じて戻る',
     updateAvailableTitle: '新バージョン v{version} が利用可能 · 設定からワンクリック更新',
     newVersionAria: '新しいバージョンがあります',
@@ -142,7 +149,7 @@ export const JA_MESSAGES: AmarkMessages = {
     aiUndoTip: '今回の AI 更新を取り消して直前の原稿に戻します（このまま入力を続けると自動で消えます）',
   },
   app: {
-    connectingWorkspace: 'Amark ワークスペースに接続中...',
+    connectingWorkspace: 'JMark ワークスペースに接続中...',
     readHostFileError: 'ファイルリソースの読み込みに失敗しました：{error}',
     currentDocFallback: '現在のドキュメント',
     quickAiMessage: '{prompt} {suffix}（対象：{doc}、{from}〜{to} 行目、版：{rev}）',
@@ -189,7 +196,7 @@ export const JA_MESSAGES: AmarkMessages = {
   },
   settings: {
     backBtn: '戻る',
-    pageTitle: 'Amark 設定',
+    pageTitle: 'JMark 設定',
     // Language section
     langCardTitle: '表示言語（Language）',
     langTag: '内蔵パック',

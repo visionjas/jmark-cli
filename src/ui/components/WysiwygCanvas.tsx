@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 @tiptap/react、markdownCodec.ts、plainTextCodec.ts、cjkLetterSpacing 与 SelectionBubbleBar.tsx
+ * [OUTPUT]: 对外提供 WysiwygCanvas 组件，支持 `.md` 富文本模式与 `.txt` 网文纯文本无损直通模式，并实时上报视口行号范围
+ * [POS]: src/ui/components 的主力可视化写作画布组件
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import React, { useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -24,6 +31,11 @@ import {
   htmlToMarkdownBody,
   markdownBodyToHtml,
 } from '../../shared/markdownCodec.js';
+import {
+  htmlToPlainTextBody,
+  isPlainTextDocumentPath,
+  plainTextBodyToHtml,
+} from '../../shared/plainTextCodec.js';
 import type {
   QuickAiActionKind,
   RefinedStyleId,
@@ -70,6 +82,7 @@ interface WysiwygCanvasProps {
   jumpRequest?: TocJumpRequest | null;
   onJumpHandled?: () => void;
   onActiveHeadingIndexChange?: (headingIndex: number) => void;
+  onViewportRangeChange?: (fromLine: number, toLine: number) => void;
   onReadMediaFallback?: MediaPreviewRuntimeContext['fetchViaRpc'];
   onReadCanvasFallback?: MediaPreviewRuntimeContext['fetchCanvasViaRpc'];
   onReadVendorChunkFallback?: MermaidVendorContext['fetchVendorChunk'];
@@ -106,6 +119,7 @@ export const WysiwygCanvas: React.FC<WysiwygCanvasProps> = ({
   jumpRequest = null,
   onJumpHandled,
   onActiveHeadingIndexChange,
+  onViewportRangeChange,
   onReadMediaFallback,
   onReadCanvasFallback,
   onReadVendorChunkFallback,
@@ -127,6 +141,12 @@ export const WysiwygCanvas: React.FC<WysiwygCanvasProps> = ({
   onJumpHandledRef.current = onJumpHandled;
   const onActiveHeadingRef = useRef(onActiveHeadingIndexChange);
   onActiveHeadingRef.current = onActiveHeadingIndexChange;
+  const onViewportRangeRef = useRef(onViewportRangeChange);
+  onViewportRangeRef.current = onViewportRangeChange;
+  const lastViewportBandRef = useRef<string>('');
+  const isPlainTxt = isPlainTextDocumentPath(filePath);
+  const isPlainTxtRef = useRef(isPlainTxt);
+  isPlainTxtRef.current = isPlainTxt;
   const isApplyingExternal = useRef(false);
   const isComposingRef = useRef(false);
   const hasDeferredExternalRef = useRef(false);
@@ -306,7 +326,7 @@ export const WysiwygCanvas: React.FC<WysiwygCanvasProps> = ({
       TaskItem.configure({ nested: true }),
       CJKLetterSpacing.configure({ isEnabled: () => cjkSpacingRef.current }),
     ],
-    content: markdownBodyToHtml(bodyMarkdown),
+    content: isPlainTxt ? plainTextBodyToHtml(bodyMarkdown) : markdownBodyToHtml(bodyMarkdown),
     shouldRerenderOnTransaction: false,
     editorProps: {
       handleDOMEvents: {
@@ -332,7 +352,10 @@ export const WysiwygCanvas: React.FC<WysiwygCanvasProps> = ({
                 lastEmittedBody.current = latest.bodyMarkdown;
                 isApplyingExternal.current = true;
                 try {
-                  editor.commands.setContent(markdownBodyToHtml(latest.bodyMarkdown), {
+                  const nextHtml = isPlainTxtRef.current
+                    ? plainTextBodyToHtml(latest.bodyMarkdown)
+                    : markdownBodyToHtml(latest.bodyMarkdown);
+                  editor.commands.setContent(nextHtml, {
                     emitUpdate: false,
                   });
                 } finally {
@@ -347,7 +370,9 @@ export const WysiwygCanvas: React.FC<WysiwygCanvasProps> = ({
     },
     onUpdate: ({ editor: ed }) => {
       if (isApplyingExternal.current) return;
-      const md = htmlToMarkdownBody(ed.getHTML());
+      const md = isPlainTxtRef.current
+        ? htmlToPlainTextBody(ed.getHTML())
+        : htmlToMarkdownBody(ed.getHTML());
       lastEmittedBody.current = md;
       onBodyChangeRef.current(md);
     },
@@ -410,7 +435,9 @@ export const WysiwygCanvas: React.FC<WysiwygCanvasProps> = ({
     lastEmittedBody.current = bodyMarkdown;
     isApplyingExternal.current = true;
     try {
-      const html = markdownBodyToHtml(bodyMarkdown);
+      const html = isPlainTxtRef.current
+        ? plainTextBodyToHtml(bodyMarkdown)
+        : markdownBodyToHtml(bodyMarkdown);
       editor.commands.setContent(html, { emitUpdate: false });
     } finally {
       isApplyingExternal.current = false;
@@ -597,10 +624,28 @@ export const WysiwygCanvas: React.FC<WysiwygCanvasProps> = ({
       }
     };
 
+    const evaluateViewportLines = () => {
+      if (!onViewportRangeRef.current) return;
+      const rawText = fullMarkdownRef.current || '';
+      const totalLines = Math.max(1, rawText.split('\n').length);
+      const maxScroll = Math.max(1, stageEl.scrollHeight - stageEl.clientHeight);
+      const topRatio = Math.max(0, Math.min(1, stageEl.scrollTop / maxScroll));
+      const visibleRatio = Math.min(1, stageEl.clientHeight / Math.max(1, stageEl.scrollHeight));
+      const estSpan = Math.max(12, Math.min(80, Math.round(totalLines * visibleRatio)));
+      const fromLine = Math.max(1, Math.min(totalLines, Math.floor(topRatio * Math.max(0, totalLines - estSpan)) + 1));
+      const toLine = Math.min(totalLines, fromLine + estSpan - 1);
+      const bandKey = `${fromLine}-${toLine}`;
+      if (bandKey !== lastViewportBandRef.current) {
+        lastViewportBandRef.current = bandKey;
+        onViewportRangeRef.current(fromLine, toLine);
+      }
+    };
+
     const onScroll = () => {
       if (rafId === null) {
         rafId = window.requestAnimationFrame(() => {
           evaluateActiveHeading();
+          evaluateViewportLines();
           syncBubbleOnScroll();
         });
       }
@@ -608,7 +653,11 @@ export const WysiwygCanvas: React.FC<WysiwygCanvasProps> = ({
 
     stageEl.addEventListener('scroll', onScroll, { passive: true });
     lastActiveHeadingIdxRef.current = -999;
-    rafId = window.requestAnimationFrame(evaluateActiveHeading);
+    lastViewportBandRef.current = '';
+    rafId = window.requestAnimationFrame(() => {
+      evaluateActiveHeading();
+      evaluateViewportLines();
+    });
 
     return () => {
       stageEl.removeEventListener('scroll', onScroll);

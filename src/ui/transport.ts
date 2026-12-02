@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 @modelcontextprotocol/ext-apps、zod 与 protocol.ts，负责独立窗口与守护服务的实时双向通信
+ * [OUTPUT]: 对外提供 AdaptiveEditorTransport，同步正文、划词选区、视口位置、固定引用与审阅决断
+ * [POS]: src/ui 的传输引擎，优先通过本地 WebSocket 实现毫秒级状态同步
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import { z } from 'zod';
 import type { App } from '@modelcontextprotocol/ext-apps';
 import type {
@@ -9,6 +16,7 @@ import type {
   SelectionInfo,
   StartConversationResult,
   TransportKind,
+  ViewportInfo,
   WorkspaceProjectPreview,
   WsClientMessage,
   WsServerMessage,
@@ -64,6 +72,8 @@ export class AdaptiveEditorTransport {
     content?: string;
     expectedRevision?: string;
     selection?: SelectionInfo | null;
+    viewport?: ViewportInfo | null;
+    isUserTyping?: boolean;
     nativeContextActive?: boolean;
     forceSelectionInject?: boolean;
     pendingDirective?: PendingHookDirective | null;
@@ -157,11 +167,12 @@ export class AdaptiveEditorTransport {
   private async runStart(skipInitialFetch: boolean): Promise<void> {
     if (this.boot.wsPort && this.boot.wsToken) {
       const wsConnected = await this.tryConnectWs(this.boot.wsPort, this.boot.wsToken);
-      if (wsConnected) {
+      if (wsConnected || this.destroyed) {
         return;
       }
     }
 
+    if (this.destroyed) return;
     this.cb.onTransportKind('rpc');
     if (!skipInitialFetch) {
       await this.fetchStateViaRpc();
@@ -219,10 +230,20 @@ export class AdaptiveEditorTransport {
       }, 1600);
 
       socket.onopen = () => {
+        if (this.destroyed) {
+          try {
+            socket.close();
+          } catch {
+            // ignore
+          }
+          finish(false);
+          return;
+        }
         this.ws = socket;
       };
 
       socket.onmessage = (evt) => {
+        if (this.destroyed) return;
         try {
           const msg = JSON.parse(String(evt.data)) as WsServerMessage;
           if (msg.type === 'auth_ok') {
@@ -401,6 +422,8 @@ export class AdaptiveEditorTransport {
     content?: string;
     expectedRevision?: string;
     selection?: SelectionInfo | null;
+    viewport?: ViewportInfo | null;
+    isUserTyping?: boolean;
     nativeContextActive?: boolean;
     forceSelectionInject?: boolean;
     pendingDirective?: PendingHookDirective | null;
@@ -410,6 +433,9 @@ export class AdaptiveEditorTransport {
     const latestRev = this.lastKnownRevisions.get(params.docId) ?? params.expectedRevision;
     const preserveForce = Boolean(
       params.forceSelectionInject || (samePendingDoc && this.pendingSyncArgs?.forceSelectionInject)
+    );
+    const preserveTyping = Boolean(
+      params.isUserTyping || (samePendingDoc && this.pendingSyncArgs?.isUserTyping)
     );
     const preserveDirective =
       params.pendingDirective !== undefined
@@ -429,10 +455,18 @@ export class AdaptiveEditorTransport {
         : samePendingDoc
           ? this.pendingSyncArgs?.selection
           : undefined;
+    const effectiveViewport =
+      params.viewport !== undefined
+        ? params.viewport
+        : samePendingDoc
+          ? this.pendingSyncArgs?.viewport
+          : undefined;
     this.pendingSyncArgs = {
       ...params,
       content: effectiveContent,
       ...(effectiveSelection !== undefined ? { selection: effectiveSelection } : {}),
+      ...(effectiveViewport !== undefined ? { viewport: effectiveViewport } : {}),
+      isUserTyping: preserveTyping || undefined,
       forceSelectionInject: preserveForce || undefined,
       ...(preserveDirective !== undefined ? { pendingDirective: preserveDirective } : {}),
       expectedRevision: latestRev,
@@ -480,6 +514,8 @@ export class AdaptiveEditorTransport {
           ...(payload.content !== undefined ? { content: payload.content } : {}),
           expectedRevision: effectiveExpectedRev,
           selection: payload.selection,
+          viewport: payload.viewport,
+          isUserTyping: payload.isUserTyping,
           nativeContextActive: payload.nativeContextActive,
           forceSelectionInject: payload.forceSelectionInject,
           pendingDirective: payload.pendingDirective,
@@ -574,6 +610,67 @@ export class AdaptiveEditorTransport {
       { filePath }
     );
     if (snap && snap.workspace) this.deliverSnapshot(snap as unknown as DocumentSnapshot);
+  }
+
+  async dismissBackgroundNotice(noticeId?: string): Promise<void> {
+    this.sendWs({
+      type: 'dismiss_background_notice',
+      sessionId: this.sessionId,
+      noticeId,
+    });
+  }
+
+  focusWindow(): void {
+    this.sendWs({
+      type: 'focus_window',
+      sessionId: this.sessionId,
+    });
+  }
+
+  spawnNewWindow(opts?: { workspaceDir?: string; filePath?: string }): void {
+    this.sendWs({
+      type: 'spawn_window',
+      sessionId: this.sessionId,
+      workspaceDir: opts?.workspaceDir,
+      filePath: opts?.filePath,
+    });
+  }
+
+  async switchProject(workspaceDir: string): Promise<void> {
+    await this.flushPendingSync();
+    this.sendWs({
+      type: 'switch_project',
+      sessionId: this.sessionId,
+      workspaceDir,
+    });
+  }
+
+  pinProject(workspaceDir: string, name?: string): void {
+    this.sendWs({
+      type: 'project_shelf',
+      sessionId: this.sessionId,
+      action: 'pin',
+      workspaceDir,
+      name,
+    });
+  }
+
+  unpinProject(workspaceDir: string): void {
+    this.sendWs({
+      type: 'project_shelf',
+      sessionId: this.sessionId,
+      action: 'unpin',
+      workspaceDir,
+    });
+  }
+
+  pickNativePath(kind: 'directory' | 'file', pinToShelf = true): void {
+    this.sendWs({
+      type: 'pick_native_path',
+      sessionId: this.sessionId,
+      kind,
+      pinToShelf,
+    });
   }
 
   async mountHostFile(

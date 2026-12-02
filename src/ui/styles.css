@@ -258,6 +258,12 @@ body,
   background: var(--bg-primary);
 }
 
+.jmark-iterm-workbench .vmark-shell {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
 .vmark-loading {
   padding: 24px;
   color: var(--text-secondary);
@@ -4131,4 +4137,725 @@ html.dark .vmark-footnote-editor,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ============================================================================
+ * Standalone Workbench Shell (Obsidian-Style Seamless Folder Tabs + Paper Header)
+ * ============================================================================ */
+.jmark-iterm-workbench {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.jmark-tabbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 10px 0 8px;
+  gap: 8px;
+  background: var(--bg-secondary);
+  user-select: none;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+}
+
+.jmark-tabbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--border-primary);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.jmark-tab-strip {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.jmark-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.jmark-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  max-width: 210px;
+  min-width: 72px;
+  padding: 0 9px;
+  margin-bottom: 3px;
+  border-radius: 7px 7px 0 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 450;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.jmark-tab:hover:not(.is-active) {
+  background: rgba(128, 128, 128, 0.08);
+  color: var(--text-primary);
+}
+
+.jmark-tab.is-active {
+  height: 31px;
+  margin-bottom: 0;
+  padding-bottom: 1px;
+  background: var(--bg-primary);
+  border-color: var(--border-primary);
+  border-bottom-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-weight: 560;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+[data-theme="dark"] .jmark-tab.is-active {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.jmark-tab-icon {
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.jmark-tab.is-active .jmark-tab-icon {
+  opacity: 0.88;
+  color: var(--accent-primary);
+}
+
+[data-theme="dark"] .jmark-tab.is-active .jmark-tab-icon {
+  color: #80c776;
+}
+
+.jmark-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jmark-tab-split-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.jmark-tab-dirty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-warning);
+  flex-shrink: 0;
+}
+
+.jmark-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 110ms ease, background 110ms ease;
+}
+
+.jmark-tab.is-active .jmark-tab-close,
+.jmark-tab:hover .jmark-tab-close {
+  opacity: 0.56;
+}
+
+.jmark-tab-close:hover {
+  opacity: 1 !important;
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.jmark-tab-strip > .jmark-ghost-icon-btn {
+  margin-bottom: 4px;
+  margin-left: 2px;
+}
+
+/* Borderless Ghost Buttons (No Hard "Mahjong Tile" Frames) */
+.jmark-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.jmark-ghost-btn:hover {
+  background: rgba(128, 128, 128, 0.09);
+  color: var(--text-primary);
+}
+
+.jmark-ghost-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.jmark-ghost-icon-btn:hover {
+  background: rgba(128, 128, 128, 0.09);
+  color: var(--text-primary);
+}
+
+.jmark-tabbar-global {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.jmark-bar-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-primary);
+  opacity: 0.85;
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+/* Merged Borderless Split Combo Button */
+.jmark-split-combo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.jmark-split-main-btn,
+.jmark-split-caret-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.jmark-split-main-btn {
+  gap: 4px;
+  padding: 0 5px 0 7px;
+  border-radius: 6px 0 0 6px;
+}
+
+.jmark-split-caret-btn {
+  width: 18px;
+  padding: 0;
+  border-radius: 0 6px 6px 0;
+}
+
+.jmark-split-combo:hover .jmark-split-main-btn,
+.jmark-split-combo:hover .jmark-split-caret-btn {
+  background: rgba(128, 128, 128, 0.08);
+  color: var(--text-primary);
+}
+
+.jmark-split-main-btn:hover,
+.jmark-split-caret-btn:hover,
+.jmark-split-caret-btn.is-open {
+  background: rgba(128, 128, 128, 0.14) !important;
+  color: var(--text-primary);
+}
+
+.jmark-split-dropdown {
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 172px;
+}
+
+/* Compact Icon-Only Settings Trigger in Standalone Global Bar */
+.vmark-settings-trigger.is-icon-only {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.vmark-update-dot.is-corner {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  margin-left: 0;
+  width: 5.5px;
+  height: 5.5px;
+}
+
+/* Layer 2: Paper-Surface Slim Pane Header (书眉) */
+.jmark-pane-header {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px 0 8px;
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-secondary);
+  flex-shrink: 0;
+}
+
+.jmark-pane-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+/* Paper-Tactile Segmented Pill inside Pane Header */
+.vmark-segmented.is-paper {
+  height: 24px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--border-secondary);
+  background: var(--bg-secondary);
+  gap: 1px;
+}
+
+.vmark-segmented.is-paper button {
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.vmark-segmented.is-paper button:hover:not(.active) {
+  color: var(--text-primary);
+}
+
+.vmark-segmented.is-paper button.active {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-weight: 560;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="dark"] .vmark-segmented.is-paper button.active {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* Workbench Stage & Split Panes */
+.jmark-workbench-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
+
+.jmark-tab-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.jmark-pane-slot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.jmark-pane-slot.is-split {
+  border-top: 2px solid transparent;
+  transition: border-color 140ms ease;
+}
+
+.jmark-pane-slot.is-split.is-focused {
+  border-top-color: var(--accent-primary);
+}
+
+[data-theme="dark"] .jmark-pane-slot.is-split.is-focused {
+  border-top-color: #62b872;
+}
+
+.jmark-split-container {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.jmark-split-container.is-horiz {
+  flex-direction: row;
+}
+
+.jmark-split-container.is-vert {
+  flex-direction: column;
+}
+
+.jmark-split-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.jmark-split-divider {
+  position: relative;
+  flex: 0 0 5px;
+  background: transparent;
+  z-index: 20;
+  transition: background 140ms ease;
+}
+
+.jmark-split-divider::after {
+  content: '';
+  position: absolute;
+  background: var(--border-primary);
+  transition: background 140ms ease;
+}
+
+.jmark-split-divider.is-horiz {
+  cursor: col-resize;
+}
+
+.jmark-split-divider.is-horiz::after {
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+}
+
+.jmark-split-divider.is-vert {
+  cursor: row-resize;
+}
+
+.jmark-split-divider.is-vert::after {
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 1px;
+}
+
+.jmark-split-divider:hover::after {
+  background: var(--accent-primary);
+}
+
+/* Home Workspace Bar (aligned with Amark Meadow Inkstone & top-bar ghost aesthetics) */
+.jmark-ws-section {
+  padding: 9px 10px 10px;
+}
+
+.jmark-ws-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 7px;
+}
+
+.jmark-ws-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jmark-ws-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.jmark-ws-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.jmark-ws-action {
+  height: 22px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.jmark-ws-action:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.jmark-ws-action.is-icon-only {
+  width: 22px;
+  padding: 0;
+  justify-content: center;
+  color: var(--text-tertiary);
+}
+
+.jmark-ws-action.is-icon-only:hover,
+.jmark-ws-action.is-active {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.jmark-ws-pin-current {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--accent-primary);
+}
+
+.jmark-ws-pin-current:hover {
+  background: rgba(56, 107, 75, 0.1);
+  color: var(--accent-primary);
+}
+
+[data-theme="dark"] .jmark-ws-pin-current {
+  color: #7cc98a;
+}
+
+[data-theme="dark"] .jmark-ws-pin-current:hover {
+  background: rgba(98, 184, 114, 0.14);
+  color: #96dca2;
+}
+
+.jmark-ws-manual-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.jmark-ws-manual-path {
+  flex: 2 1 200px;
+}
+
+.jmark-ws-manual-name {
+  flex: 1 1 110px;
+}
+
+.jmark-ws-empty {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+  padding: 2px 1px;
+}
+
+.jmark-ws-empty strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.jmark-ws-list {
+  align-items: center;
+  gap: 6px;
+}
+
+.jmark-ws-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--border-primary);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.jmark-ws-chip {
+  height: 26px;
+  padding: 0 8px;
+  gap: 0;
+  max-width: 260px;
+  cursor: default;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.jmark-ws-chip.active {
+  border-color: var(--accent-primary);
+  background: rgba(56, 107, 75, 0.08);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.jmark-ws-chip.active:hover {
+  background: rgba(56, 107, 75, 0.12);
+}
+
+[data-theme="dark"] .jmark-ws-chip.active {
+  border-color: rgba(98, 184, 114, 0.52);
+  background: rgba(98, 184, 114, 0.13);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .jmark-ws-chip.active:hover {
+  background: rgba(98, 184, 114, 0.18);
+}
+
+.jmark-ws-chip.is-recent {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+.jmark-ws-chip.is-recent:hover {
+  border-style: solid;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.jmark-ws-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+
+.jmark-ws-chip-icon {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.jmark-ws-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+.jmark-ws-chip-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  overflow: hidden;
+  max-width: 0;
+  opacity: 0;
+  margin-left: 0;
+  pointer-events: none;
+  transition: max-width 150ms ease 0ms, opacity 110ms ease 0ms, margin-left 150ms ease 0ms;
+}
+
+.jmark-ws-chip:hover .jmark-ws-chip-tools,
+.jmark-ws-chip:focus-within .jmark-ws-chip-tools {
+  max-width: 44px;
+  opacity: 1;
+  margin-left: 5px;
+  pointer-events: auto;
+  transition: max-width 180ms ease 110ms, opacity 140ms ease 110ms, margin-left 180ms ease 110ms;
+}
+
+.jmark-ws-chip-tool {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.jmark-ws-chip-tool:hover {
+  background: rgba(20, 22, 20, 0.08);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .jmark-ws-chip-tool:hover {
+  background: rgba(234, 239, 234, 0.12);
+  color: var(--text-primary);
+}
+
+.jmark-ws-chip-tool.is-danger:hover {
+  background: rgba(214, 72, 67, 0.12);
+  color: var(--accent-danger);
 }

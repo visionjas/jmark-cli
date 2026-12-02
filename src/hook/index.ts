@@ -1,4 +1,12 @@
+/**
+ * [INPUT]: 依赖 node:fs、fsPlatform.ts、conversationBridge.ts、standaloneContext.ts 与 protocol.ts
+ * [OUTPUT]: 对外提供 runHookFromPayload 及 CLI Hook 主入口，向 Antigravity 与 Claude Code 实时注入视口、划词选区、固定引用与审阅反馈
+ * [POS]: src/hook 的主调度器，打包为 dist/hook/index.mjs（即 bin/hook.mjs）
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
@@ -9,12 +17,20 @@ import {
   toPortableFileUrl,
 } from '../server/fsPlatform.js';
 import { persistHookLsBridge } from '../server/conversationBridge.js';
+import {
+  appendViewportAndReviewBlocks,
+  formatHookOutputForAgent,
+  isClaudeCodeHookPayload,
+  resolveFallbackStandaloneFocus,
+} from './standaloneContext.js';
 import type {
   GlobalChatHandoff,
   LocaleId,
   PendingHookDirective,
   PinnedQuote,
+  ReviewFeedbackRecord,
   SelectionInfo,
+  ViewportInfo,
 } from '../shared/protocol.js';
 import { resolveEffectiveLocale } from '../shared/i18n/index.js';
 import { buildInvisibleDirectiveBlock } from '../shared/translatePresets.js';
@@ -24,6 +40,7 @@ interface FocusFilePayload {
   locale?: LocaleId;
   workspaceRoot?: string;
   hasActiveDocument?: boolean;
+  docKind?: 'markdown' | 'plaintext' | 'image';
   docId?: string;
   filePath?: string | null;
   title?: string;
@@ -31,6 +48,8 @@ interface FocusFilePayload {
   nativeContextActive?: boolean;
   liveSelection?: SelectionInfo | null;
   selectionUpdatedAt?: string | null;
+  viewport?: ViewportInfo | null;
+  lastReviewFeedback?: ReviewFeedbackRecord | null;
   pinnedQuotes?: PinnedQuote[];
   pendingDirective?: PendingHookDirective | null;
   updatedAt?: string;
@@ -54,6 +73,8 @@ interface ConsumedPinsRecord {
 interface InjectedSelectionTrack {
   lastHash: string | null;
   sameCount: number;
+  lastViewportHash?: string | null;
+  lastReviewFeedbackId?: string | null;
 }
 
 interface ClaimableDirectiveRecord {
@@ -522,10 +543,17 @@ export function runHookFromPayload(
 ): Record<string, unknown> {
   if (!dataDir) return {};
 
+  const isClaudeCode = isClaudeCodeHookPayload(payload, eventArg);
   const isPreInvocation =
-    eventArg === 'pre-invocation' || typeof payload.invocationNum === 'number';
+    isClaudeCode || eventArg === 'pre-invocation' || typeof payload.invocationNum === 'number';
   const rawCid =
-    typeof payload.conversationId === 'string' ? payload.conversationId.trim() : '';
+    typeof payload.conversationId === 'string' && payload.conversationId.trim()
+      ? payload.conversationId.trim()
+      : typeof payload.session_id === 'string' && payload.session_id.trim()
+        ? payload.session_id.trim()
+        : isClaudeCode
+          ? 'claude-default'
+          : '';
   const cid = /^[A-Za-z0-9._-]{1,128}$/.test(rawCid) ? rawCid : '';
   const wsRaw =
     (Array.isArray(payload.workspacePaths) && typeof payload.workspacePaths[0] === 'string'
@@ -547,7 +575,9 @@ export function runHookFromPayload(
   const sessionsDir = path.join(dataDir, 'sessions');
   const focusDir = path.join(dataDir, 'focus');
   const exactFocusPath = cid ? path.join(focusDir, `${cid}.json`) : '';
-  const focus = exactFocusPath ? readJsonSafe<FocusFilePayload>(exactFocusPath) : null;
+  const focus =
+    (exactFocusPath ? readJsonSafe<FocusFilePayload>(exactFocusPath) : null) ??
+    resolveFallbackStandaloneFocus<FocusFilePayload>(focusDir);
   const hadPriorInjectedTrack = cid
     ? fs.existsSync(path.join(focusDir, `${cid}.injected.json`))
     : false;
@@ -863,12 +893,34 @@ export function runHookFromPayload(
     }
   }
 
-  // 2) Freshness-gated real-time single `liveSelection` injection with delta digest gate
+  // 2) Freshness-gated real-time single `liveSelection` + `viewport` + `lastReviewFeedback` injection
   const injectedTrackPath = path.join(focusDir, `${cid}.injected.json`);
   const prevTrack = readJsonSafe<InjectedSelectionTrack>(injectedTrackPath) ?? {
     lastHash: null,
     sameCount: 0,
+    lastViewportHash: null,
+    lastReviewFeedbackId: null,
   };
+
+  const { nextViewportHash, nextReviewFeedbackId } = appendViewportAndReviewBlocks({
+    focus,
+    prevTrack,
+    isFirstStepOfTurn,
+    locale: effLocale,
+    blocks,
+  });
+  const writeTrack = (lastHash: string | null, sameCount: number) => {
+    atomicWriteFileSyncCrossPlatform(
+      injectedTrackPath,
+      JSON.stringify({
+        lastHash,
+        sameCount,
+        lastViewportHash: nextViewportHash,
+        lastReviewFeedbackId: nextReviewFeedbackId,
+      })
+    );
+  };
+  let trackWritten = false;
 
   const sel = focus && focus.hasActiveDocument ? focus.liveSelection : null;
   const selAgeMs =
@@ -913,10 +965,8 @@ export function runHookFromPayload(
                   focus.revision || 'rev-1'
                 }）\n"""\n${clipText(selText, 1600, 'zh-CN')}\n"""`
       );
-      atomicWriteFileSyncCrossPlatform(
-        injectedTrackPath,
-        JSON.stringify({ lastHash: selHash, sameCount: 0 })
-      );
+      writeTrack(selHash, 0);
+      trackWritten = true;
     } else if (isFirstStepOfTurn) {
       const nextCount = (prevTrack.sameCount || 0) + 1;
       if (nextCount >= 3) {
@@ -931,15 +981,11 @@ export function runHookFromPayload(
               ? `[Amark 選択維持中：ユーザーは引き続き ${docLabel} の ${sel.fromLine}〜${sel.toLine} 行目を選択しています]`
               : `[Amark 实时框选保持中：用户仍高亮框选 ${docLabel} 第 ${sel.fromLine}-${sel.toLine} 行]`
         );
-        atomicWriteFileSyncCrossPlatform(
-          injectedTrackPath,
-          JSON.stringify({ lastHash: selHash, sameCount: 0 })
-        );
+        writeTrack(selHash, 0);
+        trackWritten = true;
       } else {
-        atomicWriteFileSyncCrossPlatform(
-          injectedTrackPath,
-          JSON.stringify({ lastHash: selHash, sameCount: nextCount })
-        );
+        writeTrack(selHash, nextCount);
+        trackWritten = true;
       }
     }
   } else if (prevTrack.lastHash && isFirstStepOfTurn) {
@@ -950,22 +996,19 @@ export function runHookFromPayload(
           ? '[Amark リアルタイム選択モニター] ユーザーが右エディタのテキスト選択を解除しました（現在選択中の箇所はありません）。'
           : '[Amark 实时框选监控] 用户已取消右侧编辑器中的实时文字框选（当前无实时框选段落）。'
     );
-    atomicWriteFileSyncCrossPlatform(
-      injectedTrackPath,
-      JSON.stringify({ lastHash: null, sameCount: 0 })
-    );
+    writeTrack(null, 0);
+    trackWritten = true;
   }
 
-  if (blocks.length === 0) return {};
-  return {
-    injectSteps: [
-      {
-        systemMessage: {
-          systemMessage: blocks.join('\n\n'),
-        },
-      },
-    ],
-  };
+  if (
+    !trackWritten &&
+    (nextViewportHash !== (prevTrack.lastViewportHash ?? null) ||
+      nextReviewFeedbackId !== (prevTrack.lastReviewFeedbackId ?? null))
+  ) {
+    writeTrack(prevTrack.lastHash, prevTrack.sameCount || 0);
+  }
+
+  return formatHookOutputForAgent(blocks, isClaudeCode);
 }
 
 function main(): void {
@@ -974,7 +1017,14 @@ function main(): void {
     const raw = fs.readFileSync(0, 'utf8');
     const payload = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     const eventArg = process.argv[2] || '';
-    out = runHookFromPayload(payload, eventArg, process.env.PLUGIN_DATA);
+    const resolvedDataDir =
+      process.env.PLUGIN_DATA ||
+      process.env.JMARK_DATA_DIR ||
+      process.env.AMARK_DATA_DIR ||
+      (isClaudeCodeHookPayload(payload, eventArg)
+        ? path.join(os.homedir(), '.jmark-cli')
+        : undefined);
+    out = runHookFromPayload(payload, eventArg, resolvedDataDir);
   } catch {
     out = {};
   }

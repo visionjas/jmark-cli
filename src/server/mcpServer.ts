@@ -1,4 +1,12 @@
+/**
+ * [INPUT]: 依赖 @modelcontextprotocol/sdk、zod、DocumentStore、WsBridgeServer 与 daemonMcpProxy.ts
+ * [OUTPUT]: 对外提供 createAmarkMcpServer、createDaemonProxyMcpServer 与 loadHtmlFromDiskOrFallback
+ * [POS]: src/server 的 MCP 协议入口层，兼容进程内直连模式与多 Agent 共享守护进程桥接模式
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import fs from 'node:fs';
+export { createDaemonProxyMcpServer } from './daemonMcpProxy.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { parseHostFileUri } from './fsPlatform.js';
 import { RootsListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -353,10 +361,14 @@ export function createAmarkMcpServer(options: CreateMcpServerOptions): McpServer
                 title: snapshot.title,
                 revision: snapshot.revision,
                 dirty: snapshot.dirty,
+                docKind: snapshot.docKind ?? 'markdown',
+                imageMeta: snapshot.imageMeta ?? null,
                 externalModified: snapshot.externalModified,
+                viewport: snapshot.viewport ?? null,
                 selection: snapshot.selection,
                 pinnedQuotes: snapshot.pinnedQuotes,
                 hasPendingProposal: Boolean(snapshot.pendingProposal),
+                lastReviewFeedback: snapshot.lastReviewFeedback ?? null,
                 workspaceRoot: snapshot.workspace.workspaceRoot,
                 canCreateConversation: snapshot.canCreateConversation,
                 bridgeSource: snapshot.bridgeSource,

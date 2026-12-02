@@ -254,10 +254,10 @@ describe('SelectionBubbleBar left-top narrow drawer lifecycle', () => {
     expect(headTail).toBe('天记得起床打包要卖的快递……晚上复盘明天待办清单。');
 
     const zh = getMessages('zh-CN');
-    expect(zh.app.liveSelectionTag).toBe('Agent已实时看到你框选内容');
+    expect(zh.app.liveSelectionTag).toBe('终端已实时感知框选');
     expect(formatMsg(zh.app.liveSelectionMeta, { count: 42 })).toBe('42字，直接提问吧！');
     expect(formatMsg(zh.app.liveSelectionStandaloneMeta, { count: 42 })).toBe(
-      '42字，点右侧「+ 新对话提问」唤起 Agent 吧！'
+      '42字，切回终端直接发话即可！'
     );
     expect(zh.app.liveSelectionMeta).not.toContain('L{from}');
 

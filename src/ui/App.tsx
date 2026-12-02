@@ -1,11 +1,22 @@
+/**
+ * [INPUT]: 依赖 react、transport.ts、plainTextCodec.ts、markdownCodec.ts 及 WysiwygCanvas/SourceCanvas/ImagePreviewCanvas
+ * [OUTPUT]: 对外提供 AppRoot 主视图容器，编排 `.txt` 纯文本小说模式、`.md` 富文本模式、单图高清画布、视口同步与防打扰通知
+ * [POS]: src/ui 的顶层应用控制器组件
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MessageSquarePlus, Pin, X } from 'lucide-react';
+import { MessageSquarePlus, Pin, Sparkles, X } from 'lucide-react';
 import { z } from 'zod';
 import { applyDocumentTheme, applyHostFonts, type App } from '@modelcontextprotocol/ext-apps';
 import { joinFrontmatter, splitFrontmatter } from '../shared/frontmatter.js';
 import { optimizeCjkTypography } from '../shared/cjkTransform.js';
 import { detectWindowsClient, isSameDisplayPath } from '../shared/displayPaths.js';
 import { assessWysiwygCompatibility } from '../shared/markdownCodec.js';
+import {
+  isPlainTextDocumentPath,
+  isStandaloneImageDocumentPath,
+} from '../shared/plainTextCodec.js';
 import {
   DEFAULT_AMARK_SETTINGS,
   type AmarkSettings,
@@ -46,6 +57,7 @@ import { FrontmatterBar } from './components/FrontmatterBar.js';
 import { ReviewBanner } from './components/ReviewBanner.js';
 import { WysiwygCanvas, type TocJumpRequest } from './components/WysiwygCanvas.js';
 import { SourceCanvas } from './components/SourceCanvas.js';
+import { ImagePreviewCanvas } from './components/ImagePreviewCanvas.js';
 import { TocOutlinePanel } from './components/TocOutlinePanel.js';
 import { EditorStatusBar } from './components/EditorStatusBar.js';
 import {
@@ -74,12 +86,41 @@ function decodeBase64Utf8(b64: string): string {
   return new TextDecoder('utf-8').decode(bytes);
 }
 
+export interface PaneOpenTarget {
+  workspaceDir?: string;
+  filePath?: string;
+}
+
+export interface PaneLiveMeta {
+  title: string;
+  hasActiveDocument: boolean;
+  docKind?: 'markdown' | 'plaintext' | 'image';
+  dirty: boolean;
+  workspaceRoot: string;
+  filePath: string | null;
+  transportKind: TransportKind;
+  settingsOpen: boolean;
+  hasUpdate: boolean;
+  latestVersion: string | null;
+  locale: LocaleId;
+}
+
 interface AppRootProps {
   mcpApp: App;
   bootConfig: BootConfig;
   bootstrapBridge?: BootstrapBridge;
   initialSnapshot?: DocumentSnapshot | null;
   initialHostFile?: HostFileDescriptor | null;
+  isActivePane?: boolean;
+  isShellManaged?: boolean;
+  hasMultiplePanes?: boolean;
+  paneSettingsOpen?: boolean;
+  onPaneSettingsOpenChange?: (open: boolean) => void;
+  onClosePane?: () => void;
+  initialOpenTarget?: PaneOpenTarget;
+  onPaneMetaChange?: (meta: PaneLiveMeta) => void;
+  onRequestSplitPane?: (direction: 'horizontal' | 'vertical', target?: PaneOpenTarget) => void;
+  onRequestNewTab?: (target?: PaneOpenTarget) => void;
 }
 
 export const AppRoot: React.FC<AppRootProps> = ({
@@ -88,14 +129,28 @@ export const AppRoot: React.FC<AppRootProps> = ({
   bootstrapBridge,
   initialSnapshot = null,
   initialHostFile = null,
+  isActivePane = true,
+  isShellManaged = false,
+  hasMultiplePanes = false,
+  paneSettingsOpen,
+  onPaneSettingsOpenChange,
+  onClosePane,
+  initialOpenTarget,
+  onPaneMetaChange,
+  onRequestSplitPane,
+  onRequestNewTab,
 }) => {
   const resolveSafeModeForContent = (
     preferred: EditorMode,
     content: string,
-    loc?: LocaleId
+    loc?: LocaleId,
+    docPath?: string | null
   ): { effectiveMode: EditorMode; guardReason: string | null } => {
     if (preferred !== 'wysiwyg') {
       return { effectiveMode: 'source', guardReason: null };
+    }
+    if (isPlainTextDocumentPath(docPath) || isStandaloneImageDocumentPath(docPath)) {
+      return { effectiveMode: 'wysiwyg', guardReason: null };
     }
     const check = assessWysiwygCompatibility(content, loc);
     if (!check.safe) {
@@ -114,7 +169,8 @@ export const AppRoot: React.FC<AppRootProps> = ({
         ? resolveSafeModeForContent(
             initialSnapshot.settings?.defaultMode ?? 'wysiwyg',
             initialSnapshot.content,
-            initialSnapshot.settings?.locale
+            initialSnapshot.settings?.locale,
+            initialSnapshot.filePath
           )
         : {
             effectiveMode: initialSnapshot?.settings?.defaultMode ?? ('wysiwyg' as EditorMode),
@@ -130,7 +186,46 @@ export const AppRoot: React.FC<AppRootProps> = ({
     initialModeEval.guardReason
   );
   const [dismissedAiUndoId, setDismissedAiUndoId] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
+  const settingsOpen = isShellManaged ? Boolean(paneSettingsOpen) : localSettingsOpen;
+  const isShellManagedRef = useRef(isShellManaged);
+  isShellManagedRef.current = isShellManaged;
+  const paneSettingsOpenRef = useRef(Boolean(paneSettingsOpen));
+  paneSettingsOpenRef.current = Boolean(paneSettingsOpen);
+  const onPaneSettingsOpenChangeRef = useRef(onPaneSettingsOpenChange);
+  onPaneSettingsOpenChangeRef.current = onPaneSettingsOpenChange;
+  const setSettingsOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    if (isShellManagedRef.current) {
+      const resolved =
+        typeof next === 'function' ? next(paneSettingsOpenRef.current) : next;
+      onPaneSettingsOpenChangeRef.current?.(resolved);
+    } else {
+      setLocalSettingsOpen(next);
+    }
+  }, []);
+
+  // Stabilize bootConfig by primitive values so parent re-renders passing inline spreads
+  // never tear down and restart the live WebSocket transport.
+  const stableBootConfig = useMemo<BootConfig>(
+    () => ({
+      wsPort: bootConfig.wsPort,
+      wsToken: bootConfig.wsToken,
+      mediaToken: bootConfig.mediaToken,
+      defaultSessionId: bootConfig.defaultSessionId,
+      supportsSelectionOnlySync: bootConfig.supportsSelectionOnlySync,
+      chuanbanThemeActive: bootConfig.chuanbanThemeActive,
+      standaloneWindow: bootConfig.standaloneWindow,
+    }),
+    [
+      bootConfig.wsPort,
+      bootConfig.wsToken,
+      bootConfig.mediaToken,
+      bootConfig.defaultSessionId,
+      bootConfig.supportsSelectionOnlySync,
+      bootConfig.chuanbanThemeActive,
+      bootConfig.standaloneWindow,
+    ]
+  );
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches)
@@ -168,6 +263,10 @@ export const AppRoot: React.FC<AppRootProps> = ({
   const [tocPinned, setTocPinned] = useState(false);
   const [tocJumpRequest, setTocJumpRequest] = useState<TocJumpRequest | null>(null);
   const [wysiwygActiveHeadingIdx, setWysiwygActiveHeadingIdx] = useState<number>(-1);
+  const [wysiwygViewportRange, setWysiwygViewportRange] = useState<{ from: number; to: number }>({
+    from: 1,
+    to: 25,
+  });
   const [sourceViewportLine, setSourceViewportLine] = useState<number>(1);
   const [derivedDocMeta, setDerivedDocMeta] = useState<{
     docId: string;
@@ -319,7 +418,12 @@ export const AppRoot: React.FC<AppRootProps> = ({
       if (next.hasActiveDocument && next.docId && next.docId !== lastDocIdForModeRef.current) {
         lastDocIdForModeRef.current = next.docId;
         const preferred = next.settings?.defaultMode ?? 'wysiwyg';
-        const evalRes = resolveSafeModeForContent(preferred, next.content, next.settings?.locale);
+        const evalRes = resolveSafeModeForContent(
+          preferred,
+          next.content,
+          next.settings?.locale,
+          next.filePath
+        );
         setMode(evalRes.effectiveMode);
         setRoundtripGuardNotice(evalRes.guardReason);
       } else if (!next.hasActiveDocument) {
@@ -353,7 +457,8 @@ export const AppRoot: React.FC<AppRootProps> = ({
   }, []);
 
   const handleModeSwitch = useCallback((targetMode: EditorMode) => {
-    if (targetMode === 'wysiwyg') {
+    const curPath = snapshotRef.current?.filePath;
+    if (targetMode === 'wysiwyg' && !isPlainTextDocumentPath(curPath) && !isStandaloneImageDocumentPath(curPath)) {
       const curLocale = snapshotRef.current?.settings?.locale;
       const check = assessWysiwygCompatibility(localContentRef.current, curLocale);
       if (!check.safe) {
@@ -438,7 +543,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
       initialBridgeState?.latestSessionId ?? initialSnapshot?.sessionId ?? undefined;
     const hasBootHostFile = Boolean(initialBridgeState?.pendingHostFile || initialHostFile);
 
-    const transport = new AdaptiveEditorTransport(mcpApp, bootConfig, startSessionId, {
+    const transport = new AdaptiveEditorTransport(mcpApp, stableBootConfig, startSessionId, {
       onSnapshot: applyServerSnapshot,
       onSyncAck: handleSyncAck,
       onTransportKind: setTransportKind,
@@ -529,6 +634,13 @@ export const AppRoot: React.FC<AppRootProps> = ({
         processBridgeState(bootstrapBridge.getState());
       } else if (initialHostFile) {
         await openHostFileDescriptor(initialHostFile, startSessionId);
+      } else if (initialOpenTarget) {
+        if (initialOpenTarget.workspaceDir) {
+          await transport.switchProject(initialOpenTarget.workspaceDir);
+        }
+        if (initialOpenTarget.filePath) {
+          await transport.openFile(initialOpenTarget.filePath);
+        }
       }
     })();
 
@@ -542,7 +654,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
     };
   }, [
     mcpApp,
-    bootConfig,
+    stableBootConfig,
     bootstrapBridge,
     initialSnapshot?.sessionId,
     initialHostFile,
@@ -570,6 +682,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
         docId: cur.docId,
         content: nextContent,
         expectedRevision: cur.revision,
+        isUserTyping: true,
         nativeContextActive: caps.canContext,
       });
     },
@@ -629,8 +742,57 @@ export const AppRoot: React.FC<AppRootProps> = ({
     });
   }, [caps.canContext, scheduleHostResourceWrite]);
 
-  // Keyboard shortcuts: Cmd/Ctrl+S immediate flush, Alt+Shift+F CJK排版优化
+  const onPaneMetaChangeRef = useRef(onPaneMetaChange);
+  onPaneMetaChangeRef.current = onPaneMetaChange;
+
   useEffect(() => {
+    if (!snapshot || !onPaneMetaChangeRef.current) return;
+    onPaneMetaChangeRef.current({
+      title: snapshot.hasActiveDocument
+        ? snapshot.title
+        : snapshot.workspace.workspaceName || '目录',
+      hasActiveDocument: snapshot.hasActiveDocument,
+      docKind: snapshot.docKind,
+      dirty: snapshot.dirty,
+      workspaceRoot: snapshot.workspace.workspaceRoot,
+      filePath: snapshot.filePath,
+      transportKind,
+      settingsOpen,
+      hasUpdate: Boolean(snapshot.updateStatus?.hasUpdate),
+      latestVersion: snapshot.updateStatus?.latestVersion ?? null,
+      locale: snapshot.settings?.locale ?? 'zh-CN',
+    });
+  }, [
+    snapshot?.hasActiveDocument,
+    snapshot?.title,
+    snapshot?.docKind,
+    snapshot?.dirty,
+    snapshot?.workspace.workspaceRoot,
+    snapshot?.workspace.workspaceName,
+    snapshot?.filePath,
+    transportKind,
+    settingsOpen,
+    snapshot?.updateStatus?.hasUpdate,
+    snapshot?.updateStatus?.latestVersion,
+    snapshot?.settings?.locale,
+  ]);
+
+  // Automatically switch active terminal focus to whichever split pane / tab is currently active!
+  useEffect(() => {
+    if (!bootConfig.standaloneWindow || !isActivePane) return;
+    transportRef.current?.focusWindow();
+    const onWinFocus = () => {
+      transportRef.current?.focusWindow();
+    };
+    window.addEventListener('focus', onWinFocus);
+    return () => {
+      window.removeEventListener('focus', onWinFocus);
+    };
+  }, [bootConfig.standaloneWindow, isActivePane, snapshot?.docId]);
+
+  // Keyboard shortcuts: Cmd/Ctrl+S immediate flush, Alt+Shift+F CJK排版优化 (scoped to active pane!)
+  useEffect(() => {
+    if (!isActivePane) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const cur = snapshotRef.current;
       if (!cur?.hasActiveDocument || !cur.docId) return;
@@ -655,7 +817,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleOptimizeCjk]);
+  }, [handleOptimizeCjk, isActivePane]);
 
   // Zero-typing-lag stats & TOC computation: immediate on doc switch, 180ms debounced during edits
   useEffect(() => {
@@ -698,7 +860,17 @@ export const AppRoot: React.FC<AppRootProps> = ({
     setTocJumpRequest(null);
   }, []);
 
-  const fmSplit = useMemo(() => splitFrontmatter(localContent), [localContent]);
+  const isPlainTxtDoc = isPlainTextDocumentPath(snapshot?.filePath);
+  const isImageDoc =
+    snapshot?.docKind === 'image' || isStandaloneImageDocumentPath(snapshot?.filePath);
+
+  const fmSplit = useMemo(
+    () =>
+      isPlainTxtDoc
+        ? { frontmatter: null, body: localContent, eol: '\n' as const, bom: '' }
+        : splitFrontmatter(localContent),
+    [isPlainTxtDoc, localContent]
+  );
 
   const handleBodyChange = useCallback(
     (nextBody: string) => {
@@ -1390,7 +1562,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
 
   const handleToggleSettings = useCallback(() => {
     setSettingsOpen((v) => !v);
-  }, []);
+  }, [setSettingsOpen]);
 
   const handleToggleToc = useCallback(() => {
     setTocOpen((v) => !v);
@@ -1489,6 +1661,52 @@ export const AppRoot: React.FC<AppRootProps> = ({
 
   const activeHeadingText = activeTocIndex >= 0 ? tocItems[activeTocIndex]?.text ?? null : null;
 
+  // Real-time viewport scroll position sync to local JMark daemon so terminal Hook & CLI always know where the author is reading
+  useEffect(() => {
+    const cur = snapshotRef.current;
+    if (!cur?.hasActiveDocument || !cur.docId) return;
+    if (!bootConfig.supportsSelectionOnlySync) return;
+
+    const fromLine = isImageDoc
+      ? 1
+      : mode === 'wysiwyg'
+        ? wysiwygViewportRange.from
+        : sourceViewportLine;
+    const toLine = isImageDoc
+      ? 1
+      : mode === 'wysiwyg'
+        ? wysiwygViewportRange.to
+        : Math.min(Math.max(fromLine, localContentRef.current.split('\n').length), fromLine + 28);
+
+    const timer = window.setTimeout(() => {
+      transportRef.current?.scheduleSync({
+        docId: cur.docId,
+        expectedRevision: cur.revision,
+        viewport: {
+          fromLine,
+          toLine,
+          headingText: activeHeadingText,
+          mode: isImageDoc ? 'image' : mode,
+          updatedAt: new Date().toISOString(),
+        },
+        nativeContextActive: caps.canContext,
+      });
+    }, 180);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    snapshot?.hasActiveDocument,
+    snapshot?.docId,
+    isImageDoc,
+    mode,
+    wysiwygViewportRange.from,
+    wysiwygViewportRange.to,
+    sourceViewportLine,
+    activeHeadingText,
+    bootConfig.supportsSelectionOnlySync,
+    caps.canContext,
+  ]);
+
   const activeSettings: AmarkSettings = snapshot?.settings ?? DEFAULT_AMARK_SETTINGS;
   const m = getMessages(activeSettings.locale);
 
@@ -1575,6 +1793,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
             workspaceRoot={snapshot.workspace.workspaceRoot}
             transportKind={transportKind}
             updateStatus={snapshot.updateStatus ?? null}
+            shellManaged={isShellManaged}
             onClose={() => setSettingsOpen(false)}
             onUpdateSettings={handleUpdateSettings}
             onPluginUpdate={(action) => void transportRef.current?.runPluginUpdate(action, true)}
@@ -1610,7 +1829,42 @@ export const AppRoot: React.FC<AppRootProps> = ({
               </button>
             </div>
           )}
-          {snapshot.pendingGlobalHandoff && (
+          {snapshot.pendingBackgroundNotice && (
+          <div className="vmark-global-handoff-banner">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <Sparkles size={14} style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                AI 新生成了{snapshot.pendingBackgroundNotice.kind === 'image' ? '图片' : '文档'}：
+                <strong>《{snapshot.pendingBackgroundNotice.title}》</strong>（正在码字防打断，未自动抢焦点）
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="vmark-btn vmark-btn-primary"
+                style={{ height: 22, fontSize: 11 }}
+                onClick={() =>
+                  void transportRef.current?.openFile(snapshot.pendingBackgroundNotice!.filePath)
+                }
+              >
+                立即查看
+              </button>
+              <button
+                type="button"
+                className="vmark-btn"
+                style={{ height: 22, fontSize: 11 }}
+                onClick={() =>
+                  void transportRef.current?.dismissBackgroundNotice(
+                    snapshot.pendingBackgroundNotice!.id
+                  )
+                }
+              >
+                稍后
+              </button>
+            </div>
+          </div>
+        )}
+        {snapshot.pendingGlobalHandoff && (
             <div className="vmark-global-handoff-banner">
               <div style={{ minWidth: 0 }}>
                 <strong>{m.app.handoffTitle}</strong>
@@ -1638,12 +1892,17 @@ export const AppRoot: React.FC<AppRootProps> = ({
             workspace={snapshot.workspace}
             recentFiles={snapshot.recentFiles}
             externalRecentFiles={snapshot.externalRecentFiles ?? []}
+            pinnedProjects={snapshot.pinnedProjects ?? []}
+            recentWorkspaces={snapshot.recentWorkspaces ?? []}
             sessionArtifacts={snapshot.sessionArtifacts ?? []}
             lastHostFile={lastHostFile}
             transportKind={transportKind}
             settingsOpen={settingsOpen}
             hasUpdate={Boolean(snapshot.updateStatus?.hasUpdate)}
             latestVersion={snapshot.updateStatus?.latestVersion}
+            shellManaged={isShellManaged}
+            hasMultiplePanes={hasMultiplePanes}
+            onClosePane={onClosePane}
             onToggleSettings={() => setSettingsOpen((v) => !v)}
             onBrowseDir={(dirPath) => void transportRef.current?.browseDir(dirPath)}
             onOpenFile={(filePath) => void transportRef.current?.openFile(filePath)}
@@ -1652,6 +1911,39 @@ export const AppRoot: React.FC<AppRootProps> = ({
               void transportRef.current?.createFile(fileName, dirPath)
             }
             onRequestStartChat={handleOpenStartChatModal}
+            onOpenInSplitPane={
+              onRequestSplitPane
+                ? (target) => onRequestSplitPane('horizontal', target)
+                : undefined
+            }
+            onOpenInNewTab={
+              onRequestNewTab ? (target) => onRequestNewTab(target) : undefined
+            }
+            onPickNativeDirectory={
+              bootConfig.standaloneWindow
+                ? () => transportRef.current?.pickNativePath('directory', true)
+                : undefined
+            }
+            onPickNativeFile={
+              bootConfig.standaloneWindow
+                ? () => transportRef.current?.pickNativePath('file', false)
+                : undefined
+            }
+            onSwitchProject={
+              bootConfig.standaloneWindow
+                ? (wsDir) => void transportRef.current?.switchProject(wsDir)
+                : undefined
+            }
+            onPinProject={
+              bootConfig.standaloneWindow
+                ? (wsDir, name) => transportRef.current?.pinProject(wsDir, name)
+                : undefined
+            }
+            onUnpinProject={
+              bootConfig.standaloneWindow
+                ? (wsDir) => transportRef.current?.unpinProject(wsDir)
+                : undefined
+            }
           />
           <StartConversationModal
             target={startChatTarget}
@@ -1692,6 +1984,10 @@ export const AppRoot: React.FC<AppRootProps> = ({
           settingsOpen={settingsOpen}
           hasUpdate={Boolean(snapshot.updateStatus?.hasUpdate)}
           latestVersion={snapshot.updateStatus?.latestVersion}
+          shellManaged={isShellManaged}
+          hasMultiplePanes={hasMultiplePanes}
+          isImageDoc={isImageDoc}
+          onClosePane={onClosePane}
           onToggleSettings={handleToggleSettings}
           onModeChange={handleModeSwitch}
           onOptimizeCjk={handleOptimizeCjk}
@@ -1704,7 +2000,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
           onToggleToc={handleToggleToc}
         />
 
-        {caps.canMessage && renderPinnedBar()}
+        {(caps.canMessage || bootConfig.standaloneWindow) && renderPinnedBar()}
 
         {errorBanner && <div className="vmark-alert-warn">⚠️ {errorBanner}</div>}
         {activatedChatBanner && (
@@ -1777,6 +2073,41 @@ export const AppRoot: React.FC<AppRootProps> = ({
                 aria-label={m.toolbar.cancelBtn}
               >
                 <X size={11} />
+              </button>
+            </div>
+          </div>
+        )}
+        {snapshot.pendingBackgroundNotice && (
+          <div className="vmark-global-handoff-banner">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <Sparkles size={14} style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                AI 新生成了{snapshot.pendingBackgroundNotice.kind === 'image' ? '图片' : '文档'}：
+                <strong>《{snapshot.pendingBackgroundNotice.title}》</strong>（正在码字防打断，未自动抢焦点）
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="vmark-btn vmark-btn-primary"
+                style={{ height: 22, fontSize: 11 }}
+                onClick={() =>
+                  void transportRef.current?.openFile(snapshot.pendingBackgroundNotice!.filePath)
+                }
+              >
+                立即查看
+              </button>
+              <button
+                type="button"
+                className="vmark-btn"
+                style={{ height: 22, fontSize: 11 }}
+                onClick={() =>
+                  void transportRef.current?.dismissBackgroundNotice(
+                    snapshot.pendingBackgroundNotice!.id
+                  )
+                }
+              >
+                稍后
               </button>
             </div>
           </div>
@@ -1855,7 +2186,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
           />
         )}
 
-        {mode === 'wysiwyg' && (
+        {mode === 'wysiwyg' && !isPlainTxtDoc && !isImageDoc && (
           <FrontmatterBar frontmatter={fmSplit.frontmatter} onChange={handleFrontmatterChange} />
         )}
 
@@ -1878,7 +2209,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
                     }
                   )}
                 </span>
-                {caps.canMessage ? (
+                {(caps.canMessage || bootConfig.standaloneWindow) && (
                   <button
                     type="button"
                     className="vmark-live-pin-btn"
@@ -1889,7 +2220,8 @@ export const AppRoot: React.FC<AppRootProps> = ({
                     <Pin size={10} />
                     <span>{m.floatingAi.pinButton}</span>
                   </button>
-                ) : (
+                )}
+                {!caps.canMessage && !bootConfig.standaloneWindow && (
                   <button
                     type="button"
                     className="vmark-live-pin-btn"
@@ -1908,6 +2240,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
           <div
             className="vmark-editor-stage"
             data-typo-template={activeSettings.cjkTemplateId ?? 'vmark-default'}
+            data-doc-kind={isImageDoc ? 'image' : isPlainTxtDoc ? 'plaintext' : 'markdown'}
             lang={
               activeSettings.cjkTemplateId === 'ja-standard' ||
               activeSettings.cjkTemplateId === 'ja-novel'
@@ -1917,7 +2250,20 @@ export const AppRoot: React.FC<AppRootProps> = ({
                   : undefined
             }
           >
-            {mode === 'wysiwyg' ? (
+            {isImageDoc && snapshot.filePath ? (
+              <ImagePreviewCanvas
+                key={`${snapshot.docId}_${snapshot.revision}`}
+                docId={snapshot.docId}
+                filePath={snapshot.filePath}
+                title={snapshot.title}
+                sessionId={snapshot.sessionId}
+                wsPort={bootConfig.wsPort}
+                mediaToken={bootConfig.mediaToken}
+                wsToken={bootConfig.wsToken}
+                revision={snapshot.revision}
+                imageMeta={snapshot.imageMeta}
+              />
+            ) : mode === 'wysiwyg' ? (
               <WysiwygCanvas
                 key={snapshot.docId}
                 docId={snapshot.docId}
@@ -1933,6 +2279,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
                 jumpRequest={tocJumpRequest}
                 onJumpHandled={handleTocJumpHandled}
                 onActiveHeadingIndexChange={setWysiwygActiveHeadingIdx}
+                onViewportRangeChange={(from, to) => setWysiwygViewportRange({ from, to })}
                 onReadMediaFallback={(params) =>
                   transportRef.current
                     ? transportRef.current.readMediaFallback(params)
@@ -1950,7 +2297,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
                 }
                 onBodyChange={handleBodyChange}
                 onSelectionChange={handleSelectionChange}
-                canPinSelection={caps.canMessage}
+                canPinSelection={caps.canMessage || Boolean(bootConfig.standaloneWindow)}
                 onPinSelection={handlePinSelection}
                 onQuickAiAction={handleQuickAiAction}
                 onRequestRefinedSelection={handleRequestRefinedSelection}
@@ -1965,7 +2312,7 @@ export const AppRoot: React.FC<AppRootProps> = ({
                 onViewportLineChange={setSourceViewportLine}
                 onFullChange={handleFullContentUpdate}
                 onSelectionChange={handleSelectionChange}
-                canPinSelection={caps.canMessage}
+                canPinSelection={caps.canMessage || Boolean(bootConfig.standaloneWindow)}
                 onPinSelection={handlePinSelection}
                 onQuickAiAction={handleQuickAiAction}
                 onRequestRefinedSelection={handleRequestRefinedSelection}

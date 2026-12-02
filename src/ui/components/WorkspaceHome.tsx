@@ -1,5 +1,13 @@
+/**
+ * [INPUT]: 依赖 react、lucide-react、ProjectShelfSection.tsx、HeaderRightCluster.tsx 与 protocol.ts
+ * [OUTPUT]: 对外提供 WorkspaceHome 工作区首页组件，支持多工作区一键切换、目录浏览、新建文件与右键分屏/新标签打开；独立窗口单屏模式下省去冗余灰底顶栏与根路径锁定提示直出纸面
+ * [POS]: src/ui/components 的工作区首页视图组件
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppWindow,
   ArrowUp,
   ChevronRight,
   Clock,
@@ -11,10 +19,12 @@ import {
   MessageSquarePlus,
   Search,
   Sparkles,
+  X,
 } from 'lucide-react';
 import type {
   DirectoryEntry,
   HostFileDescriptor,
+  PinnedProject,
   TransportKind,
   WorkspaceState,
 } from '../../shared/protocol.js';
@@ -23,24 +33,38 @@ import {
   formatWorkspaceRelativePath,
 } from '../../shared/displayPaths.js';
 import { HeaderRightCluster } from './HeaderRightCluster.js';
+import { ProjectShelfSection } from './ProjectShelfSection.js';
 import { useI18n } from '../i18n.js';
 
 interface WorkspaceHomeProps {
   workspace: WorkspaceState;
   recentFiles: string[];
   externalRecentFiles: string[];
+  pinnedProjects?: PinnedProject[];
+  recentWorkspaces?: string[];
   sessionArtifacts?: DirectoryEntry[];
   lastHostFile: HostFileDescriptor | null;
   transportKind: TransportKind;
   settingsOpen: boolean;
   hasUpdate?: boolean;
   latestVersion?: string | null;
+  shellManaged?: boolean;
+  hasMultiplePanes?: boolean;
+  onClosePane?: () => void;
   onToggleSettings: () => void;
   onBrowseDir: (dirPath?: string) => void;
   onOpenFile: (filePath: string) => void;
   onReopenHostFile: (hostFile: HostFileDescriptor) => void;
   onCreateFile: (fileName: string, dirPath?: string) => void;
   onRequestStartChat?: (filePath: string, fileName: string) => void;
+  onSpawnNewWindow?: (opts?: { workspaceDir?: string; filePath?: string }) => void;
+  onOpenInSplitPane?: (opts: { workspaceDir?: string; filePath?: string }) => void;
+  onOpenInNewTab?: (opts: { workspaceDir?: string; filePath?: string }) => void;
+  onPickNativeDirectory?: () => void;
+  onPickNativeFile?: () => void;
+  onSwitchProject?: (workspaceDir: string) => void;
+  onPinProject?: (workspaceDir: string, name?: string) => void;
+  onUnpinProject?: (workspaceDir: string) => void;
 }
 
 interface FileContextMenuState {
@@ -54,18 +78,31 @@ export const WorkspaceHome: React.FC<WorkspaceHomeProps> = ({
   workspace,
   recentFiles,
   externalRecentFiles,
+  pinnedProjects = [],
+  recentWorkspaces = [],
   sessionArtifacts = [],
   lastHostFile,
   transportKind,
   settingsOpen,
   hasUpdate = false,
   latestVersion = null,
+  shellManaged = false,
+  hasMultiplePanes = false,
+  onClosePane,
   onToggleSettings,
   onBrowseDir,
   onOpenFile,
   onReopenHostFile,
   onCreateFile,
   onRequestStartChat,
+  onSpawnNewWindow,
+  onOpenInSplitPane,
+  onOpenInNewTab,
+  onPickNativeDirectory,
+  onPickNativeFile,
+  onSwitchProject,
+  onPinProject,
+  onUnpinProject,
 }) => {
   const { m, fmt } = useI18n();
   const [newFileName, setNewFileName] = useState('');
@@ -123,30 +160,74 @@ export const WorkspaceHome: React.FC<WorkspaceHomeProps> = ({
 
   return (
     <div className="vmark-home-wrap">
-      <div className="vmark-toolbar">
-        <div className="vmark-toolbar-group" style={{ flex: 1, minWidth: 0 }}>
-          <div className="vmark-home-title" title={workspace.workspaceRoot}>
-            <Lock size={13} style={{ opacity: 0.7, flexShrink: 0 }} />
-            <span className="vmark-doc-name" style={{ maxWidth: 150 }}>
-              {workspace.workspaceName}
-            </span>
-            <span className="vmark-pill-tag">{m.home.currentWorkspacePill}</span>
+      {!shellManaged ? (
+        <div className="vmark-toolbar">
+          <div className="vmark-toolbar-group" style={{ flex: 1, minWidth: 0 }}>
+            <div className="vmark-home-title" title={workspace.workspaceRoot}>
+              <Lock size={13} style={{ opacity: 0.7, flexShrink: 0 }} />
+              <span className="vmark-doc-name" style={{ maxWidth: 150 }}>
+                {workspace.workspaceName}
+              </span>
+              <span className="vmark-pill-tag">{m.home.currentWorkspacePill}</span>
+            </div>
           </div>
-        </div>
 
-        <HeaderRightCluster
-          transportKind={transportKind}
-          settingsOpen={settingsOpen}
-          hasUpdate={hasUpdate}
-          latestVersion={latestVersion}
-          onToggleSettings={onToggleSettings}
-        />
-      </div>
+          <HeaderRightCluster
+            transportKind={transportKind}
+            settingsOpen={settingsOpen}
+            hasUpdate={hasUpdate}
+            latestVersion={latestVersion}
+            onToggleSettings={onToggleSettings}
+            onSpawnNewWindow={onSpawnNewWindow ? () => onSpawnNewWindow() : undefined}
+          />
+        </div>
+      ) : hasMultiplePanes ? (
+        <div className="jmark-pane-header">
+          <div className="vmark-toolbar-group" style={{ flex: 1, minWidth: 0 }}>
+            <div className="vmark-doc-title" title={workspace.workspaceRoot}>
+              <Folder size={13} style={{ opacity: 0.72, flexShrink: 0 }} />
+              <span className="vmark-doc-name">{workspace.workspaceName}</span>
+            </div>
+          </div>
+          {onClosePane && (
+            <button
+              type="button"
+              className="jmark-ghost-icon-btn"
+              onClick={onClosePane}
+              title="关闭此分屏格"
+              aria-label="关闭此分屏格"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      ) : null}
 
       <div className="vmark-home">
-        <div className="vmark-home-sub" title={workspace.workspaceRoot}>
-          {fmt(m.home.lockedRootPrefix, { root: workspace.workspaceRoot })}
-        </div>
+        {!shellManaged && (
+          <div className="vmark-home-sub" title={workspace.workspaceRoot}>
+            {fmt(m.home.lockedRootPrefix, { root: workspace.workspaceRoot })}
+          </div>
+        )}
+
+        {onSwitchProject && onPinProject && onUnpinProject && (
+          <ProjectShelfSection
+            currentWorkspaceRoot={workspace.workspaceRoot}
+            currentWorkspaceName={workspace.workspaceName}
+            pinnedProjects={pinnedProjects}
+            recentWorkspaces={recentWorkspaces}
+            onSwitchProject={onSwitchProject}
+            onPinProject={onPinProject}
+            onUnpinProject={onUnpinProject}
+            onPickNativeDirectory={onPickNativeDirectory}
+            onPickNativeFile={onPickNativeFile}
+            onOpenProjectInSplitPane={
+              onOpenInSplitPane
+                ? (workspaceDir) => onOpenInSplitPane({ workspaceDir })
+                : undefined
+            }
+          />
+        )}
 
         {/* Create New Document Inside Current Subdirectory */}
         <form className="vmark-create-box" onSubmit={handleCreateSubmit}>
@@ -401,6 +482,40 @@ export const WorkspaceHome: React.FC<WorkspaceHomeProps> = ({
             <FileText size={13} />
             <span>{m.startChat.contextMenuOpenFile}</span>
           </button>
+          {onOpenInSplitPane && (
+            <button
+              type="button"
+              className="vmark-dropdown-item"
+              onClick={() => {
+                const { filePath } = ctxMenu;
+                setCtxMenu(null);
+                onOpenInSplitPane({
+                  workspaceDir: workspace.workspaceRoot,
+                  filePath,
+                });
+              }}
+            >
+              <AppWindow size={13} />
+              <span>在右侧分屏打开</span>
+            </button>
+          )}
+          {onOpenInNewTab && (
+            <button
+              type="button"
+              className="vmark-dropdown-item"
+              onClick={() => {
+                const { filePath } = ctxMenu;
+                setCtxMenu(null);
+                onOpenInNewTab({
+                  workspaceDir: workspace.workspaceRoot,
+                  filePath,
+                });
+              }}
+            >
+              <FilePlus2 size={13} />
+              <span>在新标签页打开</span>
+            </button>
+          )}
         </div>
       )}
     </div>

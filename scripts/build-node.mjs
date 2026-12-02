@@ -38,6 +38,12 @@ await esbuild.build({
   outfile: path.join(rootDir, 'dist/chunk/index.mjs'),
 });
 
+await esbuild.build({
+  ...common,
+  entryPoints: [path.join(rootDir, 'src/cli/index.ts')],
+  outfile: path.join(rootDir, 'dist/cli/index.mjs'),
+});
+
 // Copy standalone on-demand Mermaid browser bundle into `dist/ui/mermaid.bundle.js` (0 KB added to `app.html`!)
 const mermaidSrc = path.join(rootDir, 'node_modules/mermaid/dist/mermaid.min.js');
 const distUiDir = path.join(rootDir, 'dist/ui');

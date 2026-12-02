@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 node:fs、node:zlib、node:crypto、fsPlatform.ts 与 version.ts，处理发行包校验、解压与回滚
+ * [OUTPUT]: 对外提供 PluginUpdater、compareSemver、isAllowedUpdateUrl、extractPluginTarGzToDir，支持可配置 GitHub Releases 自动热更新
+ * [POS]: src/server 的自托管版本热升级引擎，内置 SHA-256 校验、码字冲突门禁与一键回滚
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -152,7 +159,11 @@ function validateLoopbackOrigin(raw: string | undefined): string | null {
   return port >= 1024 && port <= 65535 ? trimmed : null;
 }
 
-export function isAllowedUpdateUrl(urlStr: string, allowLoopbackOrigin: string | null = null): boolean {
+export function isAllowedUpdateUrl(
+  urlStr: string,
+  allowLoopbackOrigin: string | null = null,
+  allowedRepoSlug = 'Anarcadia/Amark-antigravity-editor'
+): boolean {
   try {
     const u = new URL(urlStr);
     if (allowLoopbackOrigin && u.origin === allowLoopbackOrigin && u.protocol === 'http:') {
@@ -163,14 +174,16 @@ export function isAllowedUpdateUrl(urlStr: string, allowLoopbackOrigin: string |
       return true;
     }
     if (
+      allowedRepoSlug &&
       u.hostname === 'github.com' &&
-      u.pathname.startsWith('/Anarcadia/Amark-antigravity-editor/releases/')
+      u.pathname.startsWith(`/${allowedRepoSlug}/releases/`)
     ) {
       return true;
     }
     if (
+      allowedRepoSlug &&
       u.hostname === 'api.github.com' &&
-      u.pathname.startsWith('/repos/Anarcadia/Amark-antigravity-editor/releases')
+      u.pathname.startsWith(`/repos/${allowedRepoSlug}/releases`)
     ) {
       return true;
     }
@@ -320,11 +333,13 @@ export function extractPluginTarGzToDir(tarGzBuffer: Buffer, destDir: string): s
     nextPaxPath = null;
     nextLongLinkPath = null;
 
-    // Normalize slashes and strip optional top-level `amark/` folder prefix
+    // Normalize slashes and strip optional top-level `jmark/` or `amark/` folder prefix
     let rel = rawEntryPath.replace(/\\/g, '/').replace(/^\.\/+/, '');
-    if (rel === 'amark' || rel === 'amark/') continue;
+    if (rel === 'amark' || rel === 'amark/' || rel === 'jmark' || rel === 'jmark/') continue;
     if (rel.startsWith('amark/')) {
       rel = rel.slice('amark/'.length);
+    } else if (rel.startsWith('jmark/')) {
+      rel = rel.slice('jmark/'.length);
     }
     rel = rel.replace(/\/+$/, '');
     if (!rel) continue;
@@ -567,7 +582,8 @@ export class PluginUpdater {
     timeoutMs: number,
     maxBytes: number
   ): Promise<{ ok: boolean; status: number; body: Buffer }> {
-    if (!isAllowedUpdateUrl(url, this.loopbackOrigin)) {
+    const allowedSlug = this.resolveConfiguredGitHubRepoSlug() || 'Anarcadia/Amark-antigravity-editor';
+    if (!isAllowedUpdateUrl(url, this.loopbackOrigin, allowedSlug)) {
       throw new Error(`拦截非受信更新源地址：${url}`);
     }
     const ctrl = new AbortController();
@@ -576,12 +592,12 @@ export class PluginUpdater {
       const res = await fetch(url, {
         signal: ctrl.signal,
         headers: {
-          'User-Agent': `Amark-Plugin-Updater/${this.runningVersion}`,
+          'User-Agent': `JMark-CLI-Updater/${this.runningVersion}`,
           Accept: 'application/json, application/octet-stream, */*',
         },
         redirect: 'follow',
       });
-      if (res.url && !isAllowedUpdateUrl(res.url, this.loopbackOrigin)) {
+      if (res.url && !isAllowedUpdateUrl(res.url, this.loopbackOrigin, allowedSlug)) {
         ctrl.abort();
         throw new Error(`拦截非受信重定向目标地址：${res.url}`);
       }
@@ -678,8 +694,30 @@ export class PluginUpdater {
     };
   }
 
+  private resolveConfiguredGitHubRepoSlug(): string | null {
+    const envRepo = process.env.JMARK_UPDATE_REPO?.trim();
+    if (envRepo && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(envRepo)) {
+      return envRepo;
+    }
+    if (this.pluginRootDir) {
+      try {
+        const pjPath = path.join(this.pluginRootDir, 'plugin.json');
+        if (fs.existsSync(pjPath)) {
+          const pj = JSON.parse(fs.readFileSync(pjPath, 'utf8')) as { updateRepo?: string };
+          const repo = pj.updateRepo?.trim();
+          if (repo && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+            return repo;
+          }
+        }
+      } catch {
+        // ignore malformed plugin.json
+      }
+    }
+    return null;
+  }
+
   private async fetchManifestFromMirrors(force: boolean): Promise<boolean> {
-    const cbParam = `_cb=${Math.floor(Date.now() / 60_000)}`;
+    const repoSlug = this.resolveConfiguredGitHubRepoSlug();
     const candidates: Array<{
       id: 'cloudflare-r2' | 'github-release' | 'loopback-test';
       url: string;
@@ -689,18 +727,27 @@ export class PluginUpdater {
           { id: 'loopback-test', url: `${this.loopbackOrigin}/r2/latest.json` },
           { id: 'loopback-test', url: `${this.loopbackOrigin}/gh/latest.json` },
         ]
-      : [
-          { id: 'cloudflare-r2', url: `${R2_UPDATE_BASE_URL}/latest.json?${cbParam}` },
-          {
-            id: 'github-release',
-            url: `${GITHUB_REPO_URL}/releases/latest/download/latest.json`,
-          },
-          {
-            id: 'github-release',
-            url: GITHUB_API_RELEASES_URL,
-            isGitHubReleasesList: true,
-          },
-        ];
+      : repoSlug
+        ? [
+            {
+              id: 'github-release',
+              url: `https://github.com/${repoSlug}/releases/latest/download/latest.json`,
+            },
+            {
+              id: 'github-release',
+              url: `https://api.github.com/repos/${repoSlug}/releases?per_page=5`,
+              isGitHubReleasesList: true,
+            },
+          ]
+        : [];
+
+    if (candidates.length === 0) {
+      if (force) {
+        this.statusMessage =
+          '尚未配置 GitHub 自动更新仓库（请在 plugin.json 的 updateRepo 或环境变量 JMARK_UPDATE_REPO 填入 owner/repo）';
+      }
+      return false;
+    }
 
     let lastErr = '';
     for (const cand of candidates) {

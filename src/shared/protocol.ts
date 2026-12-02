@@ -1,4 +1,51 @@
+/**
+ * [INPUT]: 无外部运行时依赖（纯类型与常量契约层）
+ * [OUTPUT]: 对外提供 EditorMode, SelectionInfo, ViewportInfo, ReviewFeedbackRecord, BackgroundOpenNotice, DocumentSnapshot, BootConfig, WsClientMessage, WsServerMessage 等全栈共享协议类型
+ * [POS]: src/shared 的核心协议真源，被 server、ui、hook、cli 四端共同依赖
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 export type EditorMode = 'wysiwyg' | 'source';
+
+export type DocumentKind = 'markdown' | 'plaintext' | 'image';
+
+export interface ImageFileMeta {
+  mimeType: string;
+  byteSize: number;
+  mtimeMs: number;
+}
+
+export interface ViewportInfo {
+  fromLine: number;
+  toLine: number;
+  headingText?: string | null;
+  mode: EditorMode | 'image';
+  updatedAt?: string;
+}
+
+export interface ReviewFeedbackRecord {
+  id: string;
+  decision: 'accept' | 'reject' | 'undo_ai';
+  docPath: string | null;
+  docTitle: string;
+  summary: string;
+  decidedAt: string;
+}
+
+export interface BackgroundOpenNotice {
+  id: string;
+  filePath: string;
+  title: string;
+  kind: 'document' | 'image';
+  createdAt: string;
+}
+
+export interface PinnedProject {
+  path: string;
+  name: string;
+  addedAt: string;
+  lastOpenedAt?: string;
+}
 
 export interface SelectionInfo {
   text: string;
@@ -224,6 +271,8 @@ export interface StartConversationResult {
 export interface DocumentSnapshot {
   sessionId: string;
   hasActiveDocument: boolean;
+  docKind?: DocumentKind;
+  imageMeta?: ImageFileMeta | null;
   docId: string;
   filePath: string | null;
   hostResourceUri?: string | null;
@@ -240,6 +289,9 @@ export interface DocumentSnapshot {
   diskConflict?: DiskConflictInfo | null;
   updatedAt: string;
   selection: SelectionInfo | null;
+  viewport?: ViewportInfo | null;
+  lastReviewFeedback?: ReviewFeedbackRecord | null;
+  pendingBackgroundNotice?: BackgroundOpenNotice | null;
   pinnedQuotes: PinnedQuote[];
   pendingProposal: ReviewProposal | null;
   lastAiEdit?: LastAiEditInfo | null;
@@ -254,6 +306,8 @@ export interface DocumentSnapshot {
   themeBridgeCreateReady?: boolean;
   recentFiles: string[];
   externalRecentFiles: string[];
+  pinnedProjects?: PinnedProject[];
+  recentWorkspaces?: string[];
   sessionArtifacts?: DirectoryEntry[];
   workspace: WorkspaceState;
   settings: AmarkSettings;
@@ -267,6 +321,7 @@ export interface BootConfig {
   defaultSessionId?: string;
   supportsSelectionOnlySync?: boolean;
   chuanbanThemeActive?: boolean;
+  standaloneWindow?: boolean;
 }
 
 export type TransportKind = 'ws' | 'rpc' | 'connecting';
@@ -284,9 +339,50 @@ export type WsClientMessage =
       content?: string;
       expectedRevision?: string;
       selection?: SelectionInfo | null;
+      viewport?: ViewportInfo | null;
+      isUserTyping?: boolean;
       nativeContextActive?: boolean;
       forceSelectionInject?: boolean;
       pendingDirective?: PendingHookDirective | null;
+    }
+  | {
+      type: 'dismiss_background_notice';
+      requestId?: string;
+      sessionId?: string;
+      noticeId?: string;
+    }
+  | {
+      type: 'focus_window';
+      requestId?: string;
+      sessionId?: string;
+    }
+  | {
+      type: 'spawn_window';
+      requestId?: string;
+      sessionId?: string;
+      workspaceDir?: string;
+      filePath?: string;
+    }
+  | {
+      type: 'switch_project';
+      requestId?: string;
+      sessionId?: string;
+      workspaceDir: string;
+    }
+  | {
+      type: 'project_shelf';
+      requestId?: string;
+      sessionId?: string;
+      action: 'pin' | 'unpin';
+      workspaceDir: string;
+      name?: string;
+    }
+  | {
+      type: 'pick_native_path';
+      requestId?: string;
+      sessionId?: string;
+      kind: 'directory' | 'file';
+      pinToShelf?: boolean;
     }
   | {
       type: 'pin_add';

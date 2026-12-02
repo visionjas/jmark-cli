@@ -1,92 +1,105 @@
-# Amark (`Amark-antigravity-editor`)
+# `jmark-cli`
 
-> **Amark 是专为 Google Antigravity 打造的 AI 协同写作 Markdown 编辑器——Antigravity 原生界面生于代码开发，而 Amark 为深度长文创作、小说连载与商业文案而生，把右侧边栏变成一张左屏与 Agent 推敲构思、右屏沉浸落笔成文的专用写作台。**
-
----
-
-## ✨ 为什么选择 Amark（而不是在侧边栏随便放个文本框）？
-
-1. **像“作者与文学责编”一样批注改稿，而不是粗暴覆盖原文**
-   随便放进侧边栏的同步文本框，一旦你在打字的同时让 AI 改稿，AI 写回文件就会冲掉你刚敲的半句话、打断输入法甚至弄丢光标。Amark 引入了文字创作者最熟悉的 **类 Word 审阅与批注逻辑**：你可以在文稿任意句子旁划词写下批注（例如*“这段情绪太满，改得克制一点”*），让 Agent 像专业编辑一样逐处给出修订建议；所有 AI 改动都以清晰的审阅卡片呈现，由你决定“接受”或“忽略”，永远不抢你的笔头。
-
-2. **省掉反复“复制、粘贴、指路”，不断开写作心流**
-   写几千上万字的小说或深度长文时，最伤语感的就是在编辑器和聊天框之间来回复制粘贴，或者费口舌告诉 AI“去改第几段第几行”。在 Amark 里，右手鼠标在文稿中轻轻一划选，左侧 Antigravity 对话输入框上方就会自动浮现这段文字的引用胶囊，直接敲一句想法就能让 Agent 接着润色或扩写，让注意力始终留在文字本身。
-
-3. **专为中文阅读美感与本地纯文本资产打磨**
-   代码编辑器冷硬拥挤，而普通网页富文本编辑器一保存又常把原有的 Markdown 空行、表格和头部元数据（Frontmatter）洗得面目全非。Amark 内置了成熟的中文排版引擎与视觉呼吸字距——阅读和打字时拥有纸书般的舒适字距与标点美感，落盘自动保存时又严格保持本地 `.md` 纯文本文件的干净原貌，无缝融入你的本地写作库。
+> **全终端 Agent 通用的独立窗口 AI 协同写作与多模态审阅台**
+> 基于 [Amark (`Amark-antigravity-editor`)](https://github.com/Anarcadia/Amark-antigravity-editor) 深度改造：彻底脱离特定桌面 IDE 侧边栏绑定，让**任意终端 CLI（Antigravity CLI、Claude Code、Codex、OpenCode、Hermes、Pi 等）**共享同一个独立无边框写作与审阅窗口。
 
 ---
 
-## 🚀 快速安装（Quick Install — 支持 macOS / Windows / Linux）
+## ✨ 核心特性
 
-### 方式一：直接使用预构建发行包（免编译，零外部运行时配置）
+1. **左终端 CLI + 右独立无边框窗口（全系统兼容，含 macOS 12+）**
+   - 内置本地单实例常驻守护进程（`jmark daemon`），自动调用 Chromium `--app` 模式弹出纯净无地址栏窗口。
+   - 无论左边开几个终端、切换哪家 Agent，通过共享守护进程连的永远是同一扇窗口、同一篇文稿。
+2. **Obsidian 风格无缝多标签 + 拖拽分屏 + 首页「工作区」切换**
+   - 支持单窗多标签、左右/上下自由分屏（`⌘D` / `⇧⌘D`）与多独立窗口并排对照（如左看大纲/拆文报告、右写正文）。
+   - 首页「工作区」栏支持通过系统原生文件框一键固定常用目录或直接打开单篇文档，并支持浅色「宣纸」× 深色「墨砚」双主题。
+3. **网文 `.txt` 纯文本 100% 无损直通模式**
+   - 界面保留 VMark 纸书级中文呼吸字距、划词气泡与类 Word 审阅卡片（逐处接受/忽略），落盘存盘 **100% 绕开 Markdown 转义器**——全角段首缩进 `　　`、单/双回车分段、`【系统面板】`、`*`、`---` 原样进原样出。
+4. **单图高清直看 + 同名生图秒级热刷新**
+   - 支持直接打开 `.png / .jpg / .webp / .gif / .svg / .avif` 单张图片查看分辨率与缩放细节；CLI 重新生图覆盖同名文件时，窗口**零缓存秒级刷新**。
+5. **CLI 调研报告“防抢笔头”智能弹开**
+   - 窗口未开时自动弹出渲染 `.md` 报告（含表格、离线 Mermaid 导图、Obsidian Callouts）；空闲浏览时自动切过去；正在专心码字时**绝不抢焦点**，仅在顶部弹出轻提示条。
+6. **全动作实时感知 Hook（下滑视口 + 划词选区 + 固定引用 + 审阅打回反馈）**
+   - 你在窗口里下滑停留在第几行、划选了哪句话、对 AI 改稿点了「采纳」还是「忽略打回」，回到终端敲回车发话的瞬间自动注入给 AI，省掉一切复制粘贴与指路。
 
-Amark 采用纯 Node 直调入口（`mcp_config.json` `"command": "node"`），在 **macOS 与 Windows 版 Google Antigravity** 下均可自动复用宿主内置 Node 运行时。
+---
 
-1. 从 [GitHub Releases](https://github.com/Anarcadia/Amark-antigravity-editor/releases) 或国内免代理高速镜像下载发行包：
-   - **最新公开测试版 `v0.4.0-beta.2`**（含离线 Mermaid 图表、13 种 Obsidian Callouts、Obsidian JSON Canvas `.canvas` 嵌入白板预览、图库尺寸渲染、可收折划词抽屉与 50 万字长篇零掉帧引擎）：[`Amark-antigravity-editor-v0.4.0-beta.2.zip`](https://img.chuanban.cc/plugins/amark/Amark-antigravity-editor-v0.4.0-beta.2.zip) / [`.tar.gz`](https://img.chuanban.cc/plugins/amark/Amark-antigravity-editor-v0.4.0-beta.2.tar.gz)
-   - **稳定版 `v0.3.0`**：[`Amark-antigravity-editor-v0.3.0.zip`](https://img.chuanban.cc/plugins/amark/Amark-antigravity-editor-v0.3.0.zip) / [`.tar.gz`](https://img.chuanban.cc/plugins/amark/Amark-antigravity-editor-v0.3.0.tar.gz)
-2. 解压至 Antigravity 插件目录，确保解压后路径为 `<plugins>/amark/plugin.json`：
-   - **macOS / Linux**：
-     ```bash
-     mkdir -p ~/.gemini/config/plugins
-     tar -xzf Amark-antigravity-editor-v0.3.0.tar.gz -C ~/.gemini/config/plugins/
-     ```
-   - **Windows（PowerShell）**：
-     ```powershell
-     New-Item -ItemType Directory -Force -Path "$HOME\.gemini\config\plugins" | Out-Null
-     Expand-Archive -Path .\Amark-antigravity-editor-v0.3.0.zip -DestinationPath "$HOME\.gemini\config\plugins" -Force
-     ```
-3. 在 Google Antigravity 右侧辅助分屏点击 **`+`** 选择 **Amark**（或直接点击对话中的 `.md` 文档链接）即可开始写作，默认严格锁定在当前会话所属工作区根目录。
-4. **后续免手动升级**：首次安装后，后续版本可直接在右上角 **`⚙ 设置 → 版本与一键更新`** 中一键热升级（内置 **Cloudflare R2 国内直连源 + GitHub Releases 双源容灾**、`SHA-256` 完整性校验、写稿冲突安全门禁与一键回滚）。
-
-### 方式二：从源码构建安装（macOS / Windows / Linux 通用）
+## 🚀 一键安装
 
 环境要求：**Node.js >= 20** 与 **pnpm >= 10**。
 
 ```bash
-git clone https://github.com/Anarcadia/Amark-antigravity-editor.git
-cd Amark-antigravity-editor
-pnpm install
-pnpm run install:plugin   # 自动打包并安装至 ~/.gemini/config/plugins/amark（Windows / macOS 通用）
+git clone https://github.com/visionjas/jmark-cli.git
+cd jmark-cli
+./install.sh
 ```
 
-（亦可按平台使用 `./install.sh` 或 PowerShell `.\install.ps1`。）
+安装完成后会自动部署：
+
+- 全局终端命令：`~/.local/bin/jmark`
+- Antigravity CLI 插件（含共享 MCP 与实时 `PreInvocation` Hook）：`~/.gemini/config/plugins/jmark`
+- 统一共享状态目录：`~/.jmark-cli`
 
 ---
 
-## 🛠️ MCP 接口一览
+## 🔌 全终端共享 MCP（两行接入）
 
-| 资源 / 工具 | 可见范围 | 说明 |
-| :--- | :--- | :--- |
-| `ui://amark/app.html` | UI Resource | 自包含单文件编辑器前端（`< 3 MB`，`text/html;profile=mcp-app`） |
-| `amark_open` | Model + `aux_pane` / `file` / `global` | 打开当前会话绑定的工作区目录页（`{}`）、指定 `filePath` 或宿主关联的 `.md` 文档 |
-| `amark_read` | Model | 读取当前活跃文档正文、版本号、双轨引用状态（固定引用池 + 实时框选）与待审阅状态 |
-| `amark_edit` | Model | 提交审阅建议或应用修改（`write`、`replace_selection`、`replace_match`、`cjk_format`、`cjk_spacing`、`cjk_punctuation`） |
-| `amark_app_*` | App-only (`["app"]`) | 前端专属实时同步、多条固定引用管理、全局偏好持久化、子目录浏览、新建文档与审阅决断接口 |
+所有支持 MCP 的终端 Agent（**Claude Code / Codex / OpenCode / Hermes / Antigravity** 等）只需配置同一段零路径 JSON，即可全部接入同一扇独立窗口：
 
----
+```json
+{
+  "mcpServers": {
+    "jmark": {
+      "command": "jmark",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
-## 🧪 本地开发与打包
+也可以直接运行 `jmark mcp --print`，自动打印适配当前机器的 MCP 配置与 Claude Code 实时感知 Hook 片段：
 
 ```bash
-pnpm install
-pnpm run build         # 类型检查 + 构建单文件 UI (dist/ui/app.html) 与服务端 (dist/server/index.mjs)
-pnpm test              # 运行全套单元与 MCP/WebSocket 集成测试
-pnpm run release:pack  # 生成自包含插件包 release/amark 及 .tar.gz / .zip / SHA256SUMS.txt
+jmark mcp --print
 ```
 
 ---
 
-## ⚖️ 开源许可、商业授权与致谢（License & Commercial Licensing）
+## 🛠️ 终端常用命令 (`jmark`)
 
-### 1. 双重许可模式（`AGPL-3.0-only` + 商业授权保留）
+```bash
+jmark                              # 启动常驻服务并弹出独立无边框写作窗口
+jmark open 正文/第001章.txt         # 在当前窗口打开 .txt / .md / 图片或切换工作区目录
+jmark new 大纲.md                   # 新开一个独立窗口（多屏/多窗并排对照）
+jmark project list                 # 查看/管理首页「工作区」固定目录（支持 add / remove）
+jmark status                       # 查看当前焦点文档、屏幕停留行号、划词选区与审阅反馈
+jmark read                         # 输出当前文档状态与完整正文（加 --json 输出 JSON）
+jmark edit replace-selection --content "改写后的段落" --summary "克制情绪描写"
+                                   # 向独立窗口推送“接受/忽略”审阅卡片（加 --apply 直接落盘）
+jmark mcp                          # 以共享守护 stdio 模式启动 MCP 桥接（加 --print 输出配置）
+jmark daemon status                # 查看常驻守护服务运行状态
+```
 
-本项目公开社区版基于 [**GNU Affero General Public License v3.0 (`AGPL-3.0-only`)**](LICENSE) 发布：
-- **个人学习、创作与开源交流**：欢迎在遵守 `AGPL-3.0-only` 条款的前提下免费使用、研究与分享。
-- **商业使用与闭源集成限制**：未经单独书面授权，不得将本项目（或其修改衍生版）封装入闭源商业产品、收费插件或付费云服务中对外分发或运营。如需**商业闭源集成、去传染性商业授权或定制合作**，请联系维护者（[@Anarcadia](https://github.com/Anarcadia)）获取商业许可。
-- **外部代码贡献约定**：提交 Pull Request 前请参阅 [CONTRIBUTING.md](CONTRIBUTING.md) 中的贡献者许可条款（CLA）。
+---
 
-### 2. 上游致谢（Acknowledgements）
+## 🔄 上游同步与自动更新
 
-Amark 内置的确定性中文排版引擎（`cjkFormatter`）、光学呼吸字距装饰扩展（`CJKLetterSpacing`）及人机协同版本保护理念改编自 Xiaolai Li 开源的 [**VMark**](https://github.com/xiaolai/vmark)（原模块保留其上游 `ISC License` 许可声明）。完整第三方归属说明详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **客户端一键热更新**：已内置指向 `visionjas/jmark-cli` GitHub Releases 的自动更新引擎（带 SHA-256 校验、码字冲突门禁与一键回滚），在窗口右上角 **⚙ 设置 → 版本与一键更新** 即可检测升级。
+- **同步上游 Amark 更新**：本项目保留完整上游提交血缘，绑定 `upstream` 后可随时拉取合并：
+
+```bash
+git remote add upstream https://github.com/Anarcadia/Amark-antigravity-editor.git
+git fetch upstream
+git log HEAD..upstream/main --oneline   # 查看上游更新清单后按需 merge 或 cherry-pick
+```
+
+---
+
+## ⚖️ 开源协议与上游致谢
+
+本项目基于 [GNU Affero General Public License v3.0 (`AGPL-3.0-only`)](LICENSE) 开源发布：
+
+- 上游项目：[Amark (`Amark-antigravity-editor`)](https://github.com/Anarcadia/Amark-antigravity-editor) by [@Anarcadia](https://github.com/Anarcadia)（`AGPL-3.0-only`）
+- 中文排版核心致谢：[VMark](https://github.com/xiaolai/vmark) by Xiaolai Li（`ISC License`）
+- 精翻工作流致谢：[baoyu-skills](https://github.com/JimLiu/baoyu-skills) by [@JimLiu](https://github.com/JimLiu)（`MIT License`）
+- 完整第三方许可证与修改记录详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
