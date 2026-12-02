@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+/**
+ * [INPUT]: 依赖 react、react-dom、lucide-react、i18n.tsx 与 JsonCanvasPreview.tsx
+ * [OUTPUT]: 对外提供 DiagramLightboxModal 全屏缩放灯箱组件与 prepareLightboxSvg（Mermaid SVG 尺寸规范化与 ID 去重）
+ * [POS]: src/ui/components 的图表放大全览弹窗，避免百分比宽度的 Mermaid SVG 在 Flex 容器中塌缩为 0×0 并隔离同页 SVG ID
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useI18n } from '../i18n.js';
@@ -11,12 +18,103 @@ export interface DiagramLightboxPayload {
   rawSource?: string;
 }
 
+export interface PreparedLightboxSvg {
+  html: string;
+  width: number | null;
+  height: number | null;
+}
+
 interface DiagramLightboxModalProps {
   payload: DiagramLightboxPayload | null;
   onClose: () => void;
 }
 
-const clampScale = (next: number) => Math.min(4, Math.max(0.25, Number(next.toFixed(2))));
+const clampScale = (next: number) => Math.min(6, Math.max(0.25, Number(next.toFixed(2))));
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function parsePositivePx(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.endsWith('%')) return null;
+  const num = Number.parseFloat(trimmed);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+/**
+ * Normalize Mermaid / inline SVG markup for standalone lightbox rendering:
+ * 1. Extract intrinsic dimensions from `viewBox` (falling back to numeric `width`/`height`) so
+ *    `width="100%"` SVGs never collapse to 0×0 inside a shrink-to-fit Flex container.
+ * 2. Rewrite root SVG `width`/`height` attributes and strip conflicting inline `max-width`/`width`/`height`.
+ * 3. Suffix the root SVG `id` prefix with `_lb` so `<style>` and `url(#...)` markers never collide
+ *    with the live diagram card still mounted in the editor behind the modal.
+ */
+export function prepareLightboxSvg(rawSvgHtml: string): PreparedLightboxSvg {
+  const trimmed = String(rawSvgHtml || '').trim();
+  if (!trimmed) {
+    return { html: '', width: null, height: null };
+  }
+
+  const openTagMatch = /<svg\b([^>]*)>/i.exec(trimmed);
+  if (!openTagMatch) {
+    return { html: trimmed, width: null, height: null };
+  }
+
+  const openTagFull = openTagMatch[0];
+  let attrs = openTagMatch[1] ?? '';
+
+  let width: number | null = null;
+  let height: number | null = null;
+
+  const viewBoxMatch = /\bviewBox\s*=\s*["']([^"']+)["']/i.exec(attrs);
+  if (viewBoxMatch) {
+    const parts = viewBoxMatch[1]
+      .trim()
+      .split(/[\s,]+/)
+      .map((n) => Number.parseFloat(n));
+    if (parts.length === 4 && Number.isFinite(parts[2]) && parts[2] > 0 && Number.isFinite(parts[3]) && parts[3] > 0) {
+      width = parts[2];
+      height = parts[3];
+    }
+  }
+
+  if (width === null || height === null) {
+    const attrW = /\bwidth\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    const attrH = /\bheight\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    width = width ?? parsePositivePx(attrW);
+    height = height ?? parsePositivePx(attrH);
+  }
+
+  // Strip percentage or fixed size attributes & inline sizing styles so the lightbox container owns layout
+  attrs = attrs.replace(/\s+\b(?:width|height)\s*=\s*["'][^"']*["']/gi, '');
+  attrs = attrs.replace(/\bstyle\s*=\s*(["'])([\s\S]*?)\1/gi, (_m, quote: string, styleBody: string) => {
+    const cleaned = styleBody
+      .split(';')
+      .map((decl) => decl.trim())
+      .filter((decl) => decl && !/^(?:max-width|min-width|width|max-height|min-height|height)\s*:/i.test(decl))
+      .join('; ');
+    return cleaned ? `style=${quote}${cleaned}${quote}` : '';
+  });
+
+  if (width !== null && height !== null) {
+    attrs = `${attrs} width="${Number(width.toFixed(2))}" height="${Number(height.toFixed(2))}"`;
+  }
+
+  let normalized = `${trimmed.slice(0, openTagMatch.index)}<svg${attrs}>${trimmed.slice(
+    openTagMatch.index + openTagFull.length
+  )}`;
+
+  const rootId = /\bid\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]?.trim();
+  if (rootId) {
+    const scopedId = `${rootId}_lb`;
+    const idRefRe = new RegExp(`(id=["']|#)${escapeRegExp(rootId)}(?=[\\s"'),.:;\\{\\[>_-]|$)`, 'g');
+    normalized = normalized.replace(idRefRe, `$1${scopedId}`);
+  }
+
+  return { html: normalized, width, height };
+}
 
 export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
   payload,
@@ -25,6 +123,32 @@ export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
   const { m } = useI18n();
   const [scale, setScale] = useState(1);
   const [copied, setCopied] = useState(false);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? Math.min(1120, Math.max(320, window.innerWidth - 40)) : 960,
+    height: typeof window !== 'undefined' ? Math.min(720, Math.max(240, window.innerHeight * 0.78)) : 600,
+  }));
+
+  const preparedSvg = useMemo(
+    () => (payload?.svgHtml && !payload.canvasData ? prepareLightboxSvg(payload.svgHtml) : null),
+    [payload?.svgHtml, payload?.canvasData]
+  );
+
+  const svgFrameStyle = useMemo<React.CSSProperties | undefined>(() => {
+    if (!preparedSvg) return undefined;
+    if (preparedSvg.width && preparedSvg.height) {
+      const availW = Math.max(240, viewportSize.width - 48);
+      const availH = Math.max(180, viewportSize.height - 48);
+      const fit = Math.min(availW / preparedSvg.width, availH / preparedSvg.height, 1);
+      return {
+        width: `${Math.max(1, Math.round(preparedSvg.width * fit))}px`,
+        height: `${Math.max(1, Math.round(preparedSvg.height * fit))}px`,
+      };
+    }
+    return {
+      width: `${Math.max(240, Math.min(960, viewportSize.width - 48))}px`,
+      height: `${Math.max(180, Math.min(540, viewportSize.height - 48))}px`,
+    };
+  }, [preparedSvg, viewportSize.width, viewportSize.height]);
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -128,6 +252,24 @@ export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
     vp.addEventListener('wheel', onWheel, { passive: false });
     return () => vp.removeEventListener('wheel', onWheel);
   }, [payload, applyScaleAndOffset]);
+
+  // Keep lightbox SVG frame fitted to actual viewport dimensions (prevents 0×0 Flex collapse & handles window resize)
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!payload || !vp) return;
+    const syncViewportSize = () => {
+      const w = vp.clientWidth;
+      const h = vp.clientHeight;
+      if (w > 0 && h > 0) {
+        setViewportSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
+    };
+    syncViewportSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncViewportSize);
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, [payload]);
 
   if (!payload || typeof document === 'undefined') return null;
 
@@ -269,11 +411,16 @@ export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
             style={{
               transform: 'translate3d(0px, 0px, 0) scale(1)',
             }}
-            {...(payload.canvasData
-              ? {}
-              : { dangerouslySetInnerHTML: { __html: payload.svgHtml ?? '' } })}
           >
-            {payload.canvasData ? <JsonCanvasSurface data={payload.canvasData} /> : null}
+            {payload.canvasData ? (
+              <JsonCanvasSurface data={payload.canvasData} />
+            ) : (
+              <div
+                className="vmark-diagram-lightbox-svg-frame"
+                style={svgFrameStyle}
+                dangerouslySetInnerHTML={{ __html: preparedSvg?.html ?? '' }}
+              />
+            )}
           </div>
         </div>
       </div>

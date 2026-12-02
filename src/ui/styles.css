@@ -3808,6 +3808,7 @@ html.dark .vmark-footnote-editor,
   padding: 12px 10px;
   overflow-x: auto;
   background: var(--bg-primary);
+  cursor: zoom-in;
 }
 
 .vmark-mermaid-stage:empty {
@@ -3917,11 +3918,20 @@ html.dark .vmark-footnote-editor,
   transition: none;
 }
 
+.vmark-diagram-lightbox-svg-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: min(1080px, 86vw);
+  max-height: 76vh;
+}
+
 .vmark-diagram-lightbox-canvas svg:not(.vmark-canvas-edges-svg) {
-  max-width: min(1020px, 84vw);
-  max-height: 72vh;
-  width: auto;
-  height: auto;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
 }
 
 /* 5. Embedded Obsidian JSON Canvas (.canvas) Read-Only Whiteboard Preview */

@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 @tiptap/core、@tiptap/starter-kit、@tiptap/pm/state、i18n 与 mermaidRuntime.ts
+ * [OUTPUT]: 对外提供 MarkdownCodeBlock TipTap 节点扩展（普通代码、ASCII 框图与双模 Mermaid 卡片及灯箱触发）
+ * [POS]: src/ui/extensions 的代码块渲染扩展，驱动 Mermaid SVG 实时预览、源码折叠与双击/按钮放大灯箱
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
 import type { AnyExtension, Node as TiptapNode } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
@@ -412,6 +419,11 @@ export const MarkdownCodeBlock = BaseCodeBlock.extend<
         sourceBtn.classList.toggle('is-active', showSource);
         zoomBtn.innerHTML = `${ZOOM_ICON_SVG}<span>${d.zoomBtn}</span>`;
         zoomBtn.disabled = !latestSvgHtml;
+        if (latestSvgHtml) {
+          stage.title = d.lightboxTitle;
+        } else {
+          stage.removeAttribute('title');
+        }
         copyBtn.innerHTML = `${COPY_ICON_SVG}<span>${copied ? d.copiedBtn : d.copyBtn}</span>`;
       };
 

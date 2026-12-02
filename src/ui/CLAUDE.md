@@ -25,7 +25,7 @@
 | components/EditorStatusBar.tsx | 底部字数统计、阅读时长与当前章节状态栏 |
 | components/SettingsPanel.tsx | 主题、中文排版模板、折叠手风琴面板与 GitHub 自动更新面板 |
 | components/CursorTooltipHost.tsx | 全局零延迟跟随鼠标说明气泡宿主（接管原生 title，自动避让窄屏边缘） |
-| components/DiagramLightboxModal.tsx | Mermaid 图表全屏灯箱弹窗 |
+| components/DiagramLightboxModal.tsx | Mermaid/Canvas 图表全屏灯箱弹窗，含 `prepareLightboxSvg`（按 `viewBox` 规范化尺寸防 Flex 0×0 塌缩并去重 SVG ID） |
 | components/JsonCanvasPreview.tsx | Obsidian `.canvas` 白板预览组件 |
 | components/RefinedTranslateCascader.tsx | 精翻文风级联选择器 |
 | components/TranslateConfirmModal.tsx | 全文精翻确认弹窗 |

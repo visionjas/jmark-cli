@@ -27,6 +27,7 @@ import {
   __resetMermaidRuntimeForTests,
   hasExplicitUserMermaidTheme,
 } from '../src/ui/utils/mermaidRuntime.js';
+import { prepareLightboxSvg } from '../src/ui/components/DiagramLightboxModal.js';
 
 describe('Batch 1 & 2: Mermaid Lazy Engine, ASCII Box-Drawing, Obsidian Callouts & Inline SVG', () => {
   afterEach(() => {
@@ -431,5 +432,29 @@ describe('Batch 1 & 2: Mermaid Lazy Engine, ASCII Box-Drawing, Obsidian Callouts
       editor.destroy();
       hostEl.remove();
     }
+  });
+
+  it('normalizes percentage-width Mermaid SVG dimensions and deduplicates IDs for lightbox rendering', () => {
+    const rawMermaidSvg =
+      '<svg id="amark_mmd_1_abc" width="100%" xmlns="http://www.w3.org/2000/svg" class="flowchart" style="max-width: 2046.15625px; background-color: transparent;" viewBox="4 4 2046.15625 212.5">' +
+      '<style>#amark_mmd_1_abc{font-family:sans-serif;}#amark_mmd_1_abc .node rect{fill:#edf5ee;}</style>' +
+      '<defs><marker id="amark_mmd_1_abc_flowchart-v2-pointEnd"><path d="M0 0L10 5L0 10z"/></marker></defs>' +
+      '<path marker-end="url(#amark_mmd_1_abc_flowchart-v2-pointEnd)" d="M0 0L100 100"/>' +
+      '</svg>';
+
+    const prepared = prepareLightboxSvg(rawMermaidSvg);
+    expect(prepared.width).toBeCloseTo(2046.15625, 3);
+    expect(prepared.height).toBeCloseTo(212.5, 3);
+    expect(prepared.html).not.toContain('width="100%"');
+    expect(prepared.html).not.toContain('max-width:');
+    expect(prepared.html).toContain('width="2046.16"');
+    expect(prepared.html).toContain('height="212.5"');
+    expect(prepared.html).toContain('background-color: transparent');
+    expect(prepared.html).toContain('id="amark_mmd_1_abc_lb"');
+    expect(prepared.html).toContain('#amark_mmd_1_abc_lb{');
+    expect(prepared.html).toContain('#amark_mmd_1_abc_lb .node');
+    expect(prepared.html).toContain('id="amark_mmd_1_abc_lb_flowchart-v2-pointEnd"');
+    expect(prepared.html).toContain('url(#amark_mmd_1_abc_lb_flowchart-v2-pointEnd)');
+    expect(prepared.html).not.toContain('id="amark_mmd_1_abc"');
   });
 });
