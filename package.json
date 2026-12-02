@@ -2,7 +2,7 @@
   "name": "jmark-cli",
   "version": "0.5.1",
   "type": "module",
-  "description": "jmark-cli — 全终端 Agent 通用的独立窗口 AI 协同写作与多模态审阅台（支持 .txt 网文纯文本无损直通、多标签分屏、单图秒刷预览、多端实时视口/划词 Hook 与审阅卡片）",
+  "description": "jmark-cli — 终端 Agent 的第二块屏幕：全终端通用的独立窗口 AI 协同写作与多模态实时渲染台（主动投屏 .md/.txt/图片、多标签分屏、实时视口/划词 Hook 与审阅卡片）",
   "bin": {
     "jmark": "./dist/cli/index.mjs"
   },

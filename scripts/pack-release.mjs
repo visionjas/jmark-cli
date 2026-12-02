@@ -63,11 +63,12 @@ function populatePluginDir(pluginDir) {
   };
   fs.writeFileSync(path.join(pluginDir, 'hooks.json'), JSON.stringify(hooksJson, null, 2) + '\n', 'utf8');
 
-  const pluginRule = `# JMark CLI Integration Hint
+  const pluginRule = `# JMark CLI — Terminal's Second Screen
 
+- Treat JMark as the terminal's **second screen**: whenever you generate or update a Markdown report, long-form draft, or image (\`.png/.jpg/.webp/.svg\`), proactively call \`jmark_open\` (or \`jmark open <path>\`) to pop open and render it live instead of only printing raw file paths.
 - Use \`jmark_open\` / \`jmark_read\` / \`jmark_edit\` (or \`jmark\` CLI) to collaborate with the user's standalone JMark window.
 - When calling \`jmark_open\` from a workspace, pass \`workspaceDir\` so JMark syncs to the active project root.
-- For \`.txt\` novel chapters, JMark preserves 100% pure plain text without Markdown escaping.
+- For \`.txt\` plain-text chapters/drafts, JMark preserves 100% pure plain text without Markdown escaping.
 `;
   fs.writeFileSync(path.join(pluginDir, 'rules/AGENTS.md'), pluginRule, 'utf8');
 

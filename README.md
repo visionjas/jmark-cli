@@ -1,7 +1,7 @@
 # `jmark-cli`
 
-> **全终端 Agent 通用的独立窗口 AI 协同写作与多模态审阅台**
-> 基于 [Amark (`Amark-antigravity-editor`)](https://github.com/Anarcadia/Amark-antigravity-editor) 深度改造：彻底脱离特定桌面 IDE 侧边栏绑定，让**任意终端 CLI（Antigravity CLI、Claude Code、Codex、OpenCode、Hermes、Pi 等）**共享同一个独立无边框写作与审阅窗口。
+> **终端 Agent 的第二块屏幕——全终端通用的独立窗口 AI 协同写作与多模态实时渲染台**
+> 基于 [Amark (`Amark-antigravity-editor`)](https://github.com/Anarcadia/Amark-antigravity-editor) 深度改造：左边终端负责对话与执行，右边 JMark 主动弹出并实时渲染终端里画不出来的一切（长文稿、Markdown 表格/导图、AI 红绿对比审阅、生图秒刷），让**任意终端 CLI（Antigravity CLI、Claude Code、Codex、OpenCode、Hermes、Pi 等）**共享同一扇第二屏幕。
 
 <p align="center">
   <img src="assets/screenshots/live-review-workflow.png" alt="jmark-cli 真实用自己改自己的开源推文审阅卡片" width="100%" />
