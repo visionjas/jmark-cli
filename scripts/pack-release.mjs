@@ -142,10 +142,10 @@ const latestManifest = {
   version,
   releasedAt: new Date().toISOString(),
   changelog: [
-    '独立无边框窗口 + 本地单实例共享守护进程（全终端 Agent 共用一扇窗口，支持 `jmark mcp` 两行接入）',
+    '合并上游 Amark v0.4.2-beta.1（零延迟跟随光标气泡、折叠紧凑设置栏、Kepano OFM 排版预设）',
+    '新增全终端零路径共享 MCP 入口（`jmark mcp` / `jmark mcp --print`）与上游一键同步脚本（`pnpm run sync:upstream`）',
     'Obsidian 风格无缝多标签、左右/上下拖拽分屏与首页「工作区」快捷切换',
-    '网文 .txt 纯文本 100% 零转义无损直通模式',
-    '单图高清直看画布 + 同名生图秒级去缓存热刷新',
+    '网文 .txt 纯文本 100% 零转义无损直通模式与单图秒级去缓存热刷新',
     '实时视口滚动行号、划词选区与审阅决断双向 Hook 注入',
   ],
   updateBundle: {

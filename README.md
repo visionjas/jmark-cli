@@ -3,6 +3,20 @@
 > **全终端 Agent 通用的独立窗口 AI 协同写作与多模态审阅台**
 > 基于 [Amark (`Amark-antigravity-editor`)](https://github.com/Anarcadia/Amark-antigravity-editor) 深度改造：彻底脱离特定桌面 IDE 侧边栏绑定，让**任意终端 CLI（Antigravity CLI、Claude Code、Codex、OpenCode、Hermes、Pi 等）**共享同一个独立无边框写作与审阅窗口。
 
+<p align="center">
+  <img src="assets/screenshots/light-split-editor.png" alt="jmark-cli 浅色草墨石砚分屏写稿（左大纲 Markdown + 右 .txt 纯文本正文）" width="100%" />
+</p>
+<p align="center">
+  <sub>▲ 浅色「草墨石砚」：Obsidian 风格无缝标签 + 左右分屏（左看 Markdown 大纲与 Callout 表格，右写无损 `.txt` 正文）</sub>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/dark-workspace-home.png" alt="jmark-cli 深色幽林墨砚工作区首页" width="100%" />
+</p>
+<p align="center">
+  <sub>▲ 深色「幽林墨砚」：首页「工作区」快捷切换、原生文件框打开目录/文档与全窗唯一「强化同步」状态栏</sub>
+</p>
+
 ---
 
 ## ✨ 核心特性
@@ -85,12 +99,11 @@ jmark daemon status                # 查看常驻守护服务运行状态
 ## 🔄 上游同步与自动更新
 
 - **客户端一键热更新**：已内置指向 `visionjas/jmark-cli` GitHub Releases 的自动更新引擎（带 SHA-256 校验、码字冲突门禁与一键回滚），在窗口右上角 **⚙ 设置 → 版本与一键更新** 即可检测升级。
-- **同步上游 Amark 更新**：本项目保留完整上游提交血缘，绑定 `upstream` 后可随时拉取合并：
+- **同步上游 Amark 更新**：本项目保留完整上游提交血缘，已内置 `pnpm run sync:upstream` 一键检测与同步助手：
 
 ```bash
-git remote add upstream https://github.com/Anarcadia/Amark-antigravity-editor.git
-git fetch upstream
-git log HEAD..upstream/main --oneline   # 查看上游更新清单后按需 merge 或 cherry-pick
+pnpm run sync:upstream             # 拉取上游 Amark 最新提交并预览变更范围
+pnpm run sync:upstream -- --merge  # 自动创建同步分支并安全合并上游更新
 ```
 
 ---

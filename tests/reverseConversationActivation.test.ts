@@ -149,11 +149,12 @@ describe('Reverse conversation activation & workspace->projectId routing', () =>
     expect(snap0.canCreateConversation).toBe(true);
     expect(snap0.bridgeSource).toBe('hook_bridge');
 
-    // 2. Longest-prefix match: `nestedDoc` inside `Root/SubThinkTank` must pick `proj_nested_999`, NOT `proj_root_111`!
+    // 2. Longest-prefix match: `nestedDoc` inside `Root/SubThinkTank` must pick `proj_nested_999`, NOT `proj_root_111`,
+    //    and flag `isCrossWorkspace: true` because `SubThinkTank` is a distinct workspace from `Root`!
     const nestedPreview = await store.previewConversationWorkspace(nestedDoc, 'cid_root');
     expect(nestedPreview.projectId).toBe('proj_nested_999');
     expect(nestedPreview.workspaceName).toBe('SubThinkTank');
-    expect(nestedPreview.isCrossWorkspace).toBe(false);
+    expect(nestedPreview.isCrossWorkspace).toBe(true);
 
     // Cross-workspace `translateDoc` must pick `proj_translate_888` and flag `isCrossWorkspace: true`
     const transPreview = await store.previewConversationWorkspace(translateDoc, 'cid_root');

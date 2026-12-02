@@ -188,23 +188,36 @@ describe('Multilingual i18n Pack (zh-CN / en + ja/ko Roadmap) & English Prose Ty
       expect(resetSnap.settings.deAiPrompt).toBe('');
       expect(resetSnap.settings.expandPrompt).toBe('');
 
-      // Verify 3 immutable built-in "转排版 (Reformat)" presets & persistence
+      // Verify 3 immutable built-in "转排版 (Reformat)" presets (#1 markdown-repair default, #2 unicode-plain, #3 composite obsidian-syntax)
       expect(REFORMAT_PRESET_IDS).toEqual([
-        'unicode-plain',
         'markdown-repair',
+        'unicode-plain',
         'obsidian-syntax',
       ]);
+      expect(getReformatPreset('zh-CN').id).toBe('markdown-repair');
+      expect(getReformatPreset('en').id).toBe('markdown-repair');
+      expect(getReformatPreset('ja').id).toBe('markdown-repair');
+
       const zhPresets = getReformatPresetList('zh-CN');
       expect(zhPresets.map((p) => p.name)).toEqual([
-        'unicode纯文本排版',
         '综合markdown修复',
+        'unicode纯文本排版',
         'obsidian语法转换',
       ]);
       expect(getReformatPreset('zh-CN', 'markdown-repair').prompt).toContain('**...**');
-      expect(getReformatPreset('zh-CN', 'obsidian-syntax').prompt).toContain('Obsidian');
 
-      const rfSnap = store2.updateSettings({ reformatPresetId: 'markdown-repair' }, 's1');
-      expect(rfSnap.settings.reformatPresetId).toBe('markdown-repair');
+      for (const loc of ['zh-CN', 'en', 'ja'] as const) {
+        const obsPrompt = getReformatPreset(loc, 'obsidian-syntax').prompt;
+        expect(obsPrompt).toContain('Obsidian');
+        expect(obsPrompt).toContain('\\*\\*');
+        expect(obsPrompt).toContain('<strong>');
+        expect(obsPrompt).toContain('\\|');
+        expect(obsPrompt).toContain('https://');
+        expect(obsPrompt).toContain('"[[...]]"');
+      }
+
+      const rfSnap = store2.updateSettings({ reformatPresetId: 'unicode-plain' }, 's1');
+      expect(rfSnap.settings.reformatPresetId).toBe('unicode-plain');
     } finally {
       store2.closeWatchers();
     }

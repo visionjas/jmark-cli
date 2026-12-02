@@ -454,5 +454,38 @@ describe('SelectionBubbleBar left-top narrow drawer lifecycle', () => {
     });
     expect(container.textContent).not.toContain('未开放自动建窗接口');
     expect(container.textContent).toContain('发起新对话');
+    expect(container.querySelector('.vmark-modal-doc-name.is-same-ws')?.textContent).toBe('计划.md');
+    expect(container.textContent).toContain('已匹配本工作区提示词');
+
+    // Cross-workspace document: bold orange `.is-cross-ws` filename + `已为你匹配跨工作区提示词`
+    act(() => {
+      root.render(
+        React.createElement(I18nProvider, {
+          locale: 'zh-CN',
+          children: React.createElement(StartConversationModal, {
+            target: {
+              filePath: '/Users/test/Root/Factory/theme/SKILL.md',
+              fileName: 'SKILL.md',
+              preview: {
+                filePath: '/Users/test/Root/Factory/theme/SKILL.md',
+                workspaceRoot: '/Users/test/Root/Factory/theme',
+                workspaceName: 'theme',
+                projectId: 'proj_theme',
+                isCrossWorkspace: true,
+                bridgeReady: true,
+              },
+              selection: null,
+            },
+            submitting: false,
+            onSubmit: onModalSubmit,
+            onCancel: vi.fn(),
+          }),
+        })
+      );
+    });
+    expect(container.querySelector('.vmark-modal-doc-name.is-cross-ws')?.textContent).toBe(
+      'SKILL.md'
+    );
+    expect(container.textContent).toContain('已为你匹配跨工作区提示词');
   });
 });

@@ -2,6 +2,14 @@
 
 All notable changes to **Amark** (`Amark-antigravity-editor`) are documented in this file.
 
+## [0.4.2-beta.1] - 2026-12-01
+
+### Public Beta — Instant Cursor Tooltips, Composite Kepano OFM Reformat, Compact Settings & Cross-Workspace Clarity
+- **Zero-Delay Cursor-Following Explanation Tooltips (`CursorTooltipHost`)**: Replaced sluggish native OS `title` tooltips with an instant (`0ms`), cursor-tracking portal bubble (`#vmark-cursor-tip`, `pointer-events: none`, GPU `translate3d`, automatic narrow-pane right/bottom edge clamping & flipping, and clean `data-amark-tip` stashing/restoration on leave, click, scroll, or `Escape`).
+- **Reformat Preset Reordering & Composite Kepano Obsidian Flavored Markdown Prompt**: Promoted `markdown-repair` (`综合markdown修复`) to slot `#1` and system default, moved `unicode-plain` to `#2`, and upgraded `obsidian-syntax` (`#3`) across `zh-CN` / `en` / `ja` into a 3-layer composite prompt combining universal CJK/Markdown repair (full-width punctuation `**` emphasis leaks, broken code fences, GFM table/heading spacing, zero-width noise) with official Kepano Obsidian Flavored Markdown rules (13 canonical Callout types & `>`/`+`/`-` fold states, `==highlight==`, `%%comments%%`, `![[embeds|WxH]]`, `[[wikilinks|alias]]`, and safe YAML Properties preservation).
+- **Compact Settings Panel Overhaul (Pinned Top Strip + Default-Collapsed Block Accordions)**: Elevated Version & Hot-Updater side-by-side beside a narrow minimalist `[ 简体中文 | English | 日本語 ]` segmented bar inside a non-collapsible pinned top strip (removing large locale bubble cards), converted all lower settings sections into single-line default-collapsed accordions with active-state summary badges using non-shrinking native block flow (`overflow: visible`) so multiple open sections never compress or clip, and moved Day/Night Appearance Skins to the very bottom.
+- **Cross-Workspace Bold-Orange Filename, Prompt-Matching Badge & Beginner-Friendly Linked-File Note**: Updated `StartConversationModal` and `ConversationBridge` (including nested independent sub-workspaces) to highlight cross-workspace filenames in bold orange with `✓ 已为你匹配跨工作区提示词` while keeping in-workspace filenames ink-green with `✓ 已匹配本工作区提示词`, and added a plain-language inline note after `本次跨区 / 链接特许打开` explaining single-file temporary session borrowing vs switching workspace prompts (`21/21` test suites, `110/110` tests passing).
+
 ## [0.4.1-beta.2] - 2026-12-01
 
 ### Public Beta — Full-Page (`global`) Auto-Retreat to Side Pane & Two-Stage Handoff Reliability

@@ -29,7 +29,7 @@ const DEFAULT_VALUE: I18nContextValue = {
   fmt: formatMsg,
   effectiveDeAiPrompt: DEFAULT_MESSAGES.floatingAi.deAiDefaultPrompt,
   effectiveExpandPrompt: DEFAULT_MESSAGES.floatingAi.expandDefaultPrompt,
-  effectiveReformatPreset: getReformatPreset('zh-CN', 'unicode-plain'),
+  effectiveReformatPreset: getReformatPreset('zh-CN', 'markdown-repair'),
 };
 
 const I18nContext = createContext<I18nContextValue>(DEFAULT_VALUE);
@@ -44,7 +44,7 @@ export const I18nProvider: React.FC<{
   locale = 'zh-CN',
   deAiPrompt = '',
   expandPrompt = '',
-  reformatPresetId = 'unicode-plain',
+  reformatPresetId = 'markdown-repair',
   children,
 }) => {
   const effective = resolveEffectiveLocale(locale);

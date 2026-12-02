@@ -699,7 +699,9 @@ export class ConversationBridge {
       bestProjectId = this.projectMap.get(pathComparisonKey(bestWs))?.projectId ?? null;
     }
 
-    const isCrossWorkspace = !isWithinRootPlatform(canonFile, canonSessionWs);
+    const isCrossWorkspace =
+      !isWithinRootPlatform(canonFile, canonSessionWs) ||
+      (Boolean(bestWs) && pathComparisonKey(bestWs) !== pathComparisonKey(canonSessionWs));
     return {
       filePath: canonFile,
       workspaceRoot: bestWs,

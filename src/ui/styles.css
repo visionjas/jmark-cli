@@ -558,6 +558,9 @@ body,
 }
 
 .vmark-pill-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: 10.5px;
   font-weight: 500;
   padding: 1px 6px;
@@ -572,6 +575,31 @@ body,
   background: rgba(234, 239, 234, 0.08);
   border-color: rgba(234, 239, 234, 0.16);
   color: #B9C2BA;
+}
+
+.vmark-pill-tag.is-same-ws {
+  background: #E8F3E9;
+  border-color: rgba(56, 107, 75, 0.34);
+  color: #234930;
+}
+
+[data-theme="dark"] .vmark-pill-tag.is-same-ws {
+  background: rgba(70, 145, 85, 0.2);
+  border-color: rgba(115, 205, 148, 0.36);
+  color: #80C776;
+}
+
+.vmark-pill-tag.is-cross-ws {
+  background: #FDF1E6;
+  border-color: rgba(196, 85, 18, 0.34);
+  color: #B84D0E;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .vmark-pill-tag.is-cross-ws {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 146, 60, 0.4);
+  color: #FDBA74;
 }
 
 .vmark-home-sub {
@@ -597,6 +625,28 @@ body,
   font-weight: 600;
   color: var(--text-secondary);
   margin-bottom: 6px;
+}
+
+.vmark-section-head.vmark-section-head-explain {
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 3px 8px;
+  margin-bottom: 7px;
+}
+
+.vmark-section-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.vmark-section-inline-note {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text-tertiary);
 }
 
 .vmark-recent-list {
@@ -1642,24 +1692,153 @@ body,
   min-height: 0;
 }
 
-.vmark-settings-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px 14px 20px;
+.vmark-settings-top-strip {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-primary);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 7px;
+}
+
+.vmark-settings-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.vmark-settings-top-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.vmark-settings-top-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.vmark-segmented.vmark-segmented-compact {
+  height: 24px;
+}
+
+.vmark-segmented.vmark-segmented-compact button {
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.vmark-settings-top-updater {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.vmark-settings-ver-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-primary);
+  white-space: nowrap;
+}
+
+.vmark-btn.vmark-btn-compact {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  gap: 4px;
+}
+
+.vmark-update-callout.vmark-update-callout-compact {
+  padding: 7px 10px;
+  gap: 5px;
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.vmark-settings-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: block;
+  padding: 10px 14px 24px;
 }
 
 .vmark-settings-card {
-  border: 1px solid var(--border-primary);
-  border-radius: 9px;
-  background: var(--bg-secondary);
-  padding: 12px;
   display: flex;
   flex-direction: column;
+  flex: 0 0 auto;
   gap: 9px;
+  border: 1px solid var(--border-primary);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  padding: 12px;
+}
+
+.vmark-settings-body > .vmark-settings-card + .vmark-settings-card {
+  margin-top: 8px;
+}
+
+.vmark-settings-card.is-collapsible {
+  display: block;
+  padding: 0;
+  overflow: visible;
+  transition: border-color 0.15s ease;
+}
+
+.vmark-settings-card.is-collapsible:hover {
+  border-color: rgba(56, 107, 75, 0.34);
+}
+
+[data-theme="dark"] .vmark-settings-card.is-collapsible:hover {
+  border-color: rgba(115, 205, 148, 0.3);
+}
+
+.vmark-settings-accordion-head {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.4;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.vmark-settings-card.is-collapsible.is-open > .vmark-settings-accordion-head {
+  border-radius: 7px 7px 0 0;
+}
+
+.vmark-settings-accordion-head:hover {
+  background: rgba(56, 107, 75, 0.05);
+}
+
+[data-theme="dark"] .vmark-settings-accordion-head:hover {
+  background: rgba(115, 205, 148, 0.06);
 }
 
 .vmark-settings-card-head {
@@ -1673,9 +1852,50 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
   font-size: 12.5px;
   font-weight: 650;
+  line-height: 1.4;
   color: var(--text-primary);
+}
+
+.vmark-settings-card-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vmark-settings-accordion-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.vmark-settings-chevron {
+  color: var(--text-tertiary);
+  transform: rotate(-90deg);
+  transition: transform 0.16s ease, color 0.16s ease;
+  flex-shrink: 0;
+}
+
+.vmark-settings-chevron.is-open {
+  transform: rotate(0deg);
+  color: var(--text-secondary);
+}
+
+.vmark-settings-accordion-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border-secondary);
+  border-radius: 0 0 7px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.vmark-settings-accordion-body > * {
+  flex-shrink: 0;
 }
 
 .vmark-settings-tag {
@@ -2344,6 +2564,48 @@ body,
   font-weight: 600;
   line-height: 1.48;
   color: var(--text-primary);
+}
+
+.vmark-modal-doc-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.vmark-modal-doc-icon {
+  flex-shrink: 0;
+}
+
+.vmark-modal-doc-icon.is-same-ws,
+.vmark-modal-doc-name.is-same-ws {
+  color: #234930;
+}
+
+[data-theme="dark"] .vmark-modal-doc-icon.is-same-ws,
+[data-theme="dark"] .vmark-modal-doc-name.is-same-ws {
+  color: #80C776;
+}
+
+.vmark-modal-doc-name.is-same-ws {
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.vmark-modal-doc-icon.is-cross-ws,
+.vmark-modal-doc-name.is-cross-ws {
+  color: #C85A17;
+}
+
+[data-theme="dark"] .vmark-modal-doc-icon.is-cross-ws,
+[data-theme="dark"] .vmark-modal-doc-name.is-cross-ws {
+  color: #FB923C;
+}
+
+.vmark-modal-doc-name.is-cross-ws {
+  font-weight: 700;
+  word-break: break-all;
 }
 
 .vmark-modal-sub {
@@ -4858,4 +5120,35 @@ html.dark .vmark-footnote-editor,
 .jmark-ws-chip-tool.is-danger:hover {
   background: rgba(214, 72, 67, 0.12);
   color: var(--accent-danger);
+}
+
+/* Global Zero-Delay Cursor-Following Explanation Tooltip (replaces flaky OS/Electron native title) */
+.vmark-cursor-tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2147483647;
+  display: none;
+  pointer-events: none;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 6px 9px;
+  border-radius: 5px;
+  background-color: rgba(28, 29, 32, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #f2f3f5;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  word-break: break-word;
+  contain: layout style paint;
+  will-change: transform;
+}
+
+[data-theme="dark"] .vmark-cursor-tip,
+.dark .vmark-cursor-tip {
+  background-color: rgba(38, 41, 46, 0.96);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f2f3f5;
 }

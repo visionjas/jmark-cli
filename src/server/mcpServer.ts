@@ -747,7 +747,7 @@ export function createAmarkMcpServer(options: CreateMcpServerOptions): McpServer
         deAiPrompt: z.string().max(4000).optional(),
         expandPrompt: z.string().max(4000).optional(),
         reformatPresetId: z
-          .enum(['unicode-plain', 'markdown-repair', 'obsidian-syntax'])
+          .enum(['markdown-repair', 'unicode-plain', 'obsidian-syntax'])
           .optional(),
         translateGlossary: z.string().max(8000).optional(),
       },

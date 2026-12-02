@@ -10,6 +10,7 @@ import {
   ArrowLeft,
   BookOpenCheck,
   Check,
+  ChevronDown,
   ChevronLeft,
   Download,
   FileCode2,
@@ -34,13 +35,20 @@ import type {
   TypographyTemplateId,
 } from '../../shared/protocol.js';
 import {
-  LOCALE_OPTIONS,
   getReformatPresetList,
   stripLegacyAmarkEditTail,
 } from '../../shared/i18n/index.js';
 import { getShortcutLabels } from '../../shared/displayPaths.js';
 import { HeaderRightCluster } from './HeaderRightCluster.js';
 import { useI18n } from '../i18n.js';
+
+type SettingsSectionId =
+  | 'ai-presets'
+  | 'reformat'
+  | 'glossary'
+  | 'typography'
+  | 'preferences'
+  | 'skins';
 
 interface SettingsPanelProps {
   settings: AmarkSettings;
@@ -119,7 +127,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     (cleanSavedExpand || m.floatingAi.expandDefaultPrompt);
 
   const reformatPresets = getReformatPresetList(locale);
-  const activeReformatId = settings.reformatPresetId ?? 'unicode-plain';
+  const activeReformatId = settings.reformatPresetId ?? 'markdown-repair';
   const activeReformatItem =
     reformatPresets.find((p) => p.id === activeReformatId) ?? reformatPresets[0];
 
@@ -179,6 +187,42 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           ? s.mirrorLoopback
           : s.mirrorDefault;
 
+  const [openSections, setOpenSections] = useState<Record<SettingsSectionId, boolean>>({
+    'ai-presets': false,
+    reformat: false,
+    glossary: false,
+    typography: false,
+    preferences: false,
+    skins: false,
+  });
+
+  const activeTplId = settings.cjkTemplateId ?? 'vmark-default';
+  const activeTypoTemplate =
+    typographyTemplates.find((tpl) => tpl.id === activeTplId) ?? typographyTemplates[0];
+  const hasGlossary = Boolean((settings.translateGlossary ?? '').trim());
+
+  const commitGlossaryIfDirty = () => {
+    const next = glossaryDraft.trim();
+    if (next !== (settings.translateGlossary ?? '')) {
+      onUpdateSettings({ translateGlossary: next });
+    }
+  };
+
+  const toggleSection = (id: SettingsSectionId) => {
+    setOpenSections((prev) => {
+      const nextOpen = !prev[id];
+      if (!nextOpen) {
+        if (id === 'ai-presets') {
+          if (deAiDirty) commitDeAiPreset(deAiDraft);
+          if (expandDirty) commitExpandPreset(expandDraft);
+        } else if (id === 'glossary') {
+          commitGlossaryIfDirty();
+        }
+      }
+      return { ...prev, [id]: nextOpen };
+    });
+  };
+
   const lastCheckShort = updateStatus?.lastCheckedAt
     ? new Date(updateStatus.lastCheckedAt).toLocaleTimeString([], {
         hour: '2-digit',
@@ -186,9 +230,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       })
     : null;
 
+  const versionHoverTip = `${mirrorLabel}${
+    lastCheckShort ? fmt(s.lastCheckedSuffix, { time: lastCheckShort }) : s.quietCheckSuffix
+  }`;
+
   const handleCloseWithFlush = () => {
     if (deAiDirty) commitDeAiPreset(deAiDraft);
     if (expandDirty) commitExpandPreset(expandDraft);
+    commitGlossaryIfDirty();
     onClose();
   };
 
@@ -218,23 +267,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         )}
       </div>
 
-      <div className="vmark-settings-body">
-        {/* 0. One-Click Interface Language Switcher (Built-in Pack: zh-CN / en + ja / ko reserved) */}
-        <section className="vmark-settings-card">
-          <div className="vmark-settings-card-head">
-            <div className="vmark-settings-card-title">
-              <Globe size={14} />
-              <span>{s.langCardTitle}</span>
-            </div>
-            <span className="vmark-settings-tag is-green">{s.langTag}</span>
-          </div>
-
-          <div className="vmark-setting-row" style={{ borderTop: 'none', paddingTop: 2 }}>
-            <div>
-              <div className="vmark-setting-label">{s.langRowLabel}</div>
-              <div className="vmark-setting-sub">{s.langRowSub}</div>
-            </div>
-            <div className="vmark-segmented">
+      {/* Pinned Non-Collapsible Top Bar: Minimalist Language Switcher (Left) + Version & Upgrade (Right) */}
+      <div className="vmark-settings-top-strip" data-testid="settings-top-strip">
+        <div className="vmark-settings-top-bar">
+          <div className="vmark-settings-top-lang" data-testid="settings-top-lang">
+            <span className="vmark-settings-top-icon" title={s.langRowSub}>
+              <Globe size={13} />
+            </span>
+            <div className="vmark-segmented vmark-segmented-compact" role="group" aria-label={s.langCardTitle}>
               <button
                 type="button"
                 className={locale === 'zh-CN' ? 'active' : ''}
@@ -259,648 +299,712 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
           </div>
 
-          <div className="vmark-skin-grid">
-            {LOCALE_OPTIONS.map((opt) => {
-              const isSelected = opt.implemented && locale === opt.id;
-              if (!opt.implemented) {
-                return (
+          <div className="vmark-settings-top-updater" data-testid="settings-top-updater">
+            <span className="vmark-settings-ver-pill" title={versionHoverTip}>
+              v{updateStatus?.runningVersion ?? '0.3.0'}
+            </span>
+
+            {updateStatus?.pendingActivation && (
+              <span className="vmark-skin-badge">
+                {fmt(s.diskReadyBadge, { version: updateStatus.installedVersion })}
+              </span>
+            )}
+
+            {updateStatus?.hasUpdate && updateStatus.latestVersion && (
+              <button
+                type="button"
+                className="vmark-btn vmark-btn-primary vmark-btn-compact"
+                disabled={Boolean(updateStatus.updating || updateStatus.checking)}
+                onClick={() => onPluginUpdate('install')}
+                title={fmt(s.newVerCalloutTitle, { version: updateStatus.latestVersion })}
+              >
+                {updateStatus.updating ? (
+                  <>
+                    <Loader2 size={11} className="vmark-spin" />
+                    <span>{s.upgradingBtn}</span>
+                  </>
+                ) : (
+                  <>
+                    <Download size={11} />
+                    <span>
+                      {s.upgradeNowBtn} v{updateStatus.latestVersion}
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="vmark-btn vmark-btn-compact"
+              disabled={Boolean(updateStatus?.checking || updateStatus?.updating)}
+              onClick={() => onPluginUpdate('check')}
+              title={versionHoverTip}
+            >
+              <RefreshCw size={11} className={updateStatus?.checking ? 'vmark-spin' : ''} />
+              <span>{updateStatus?.checking ? s.checkingBtn : s.checkBtn}</span>
+            </button>
+
+            {updateStatus?.canRollback && updateStatus.rollbackVersion && (
+              <button
+                type="button"
+                className="vmark-btn vmark-btn-compact"
+                disabled={Boolean(updateStatus.checking || updateStatus.updating)}
+                onClick={() => onPluginUpdate('rollback')}
+                title={fmt(s.rollbackTip, { version: updateStatus.rollbackVersion })}
+              >
+                <RotateCcw size={11} />
+                <span>{fmt(s.rollbackBtn, { version: updateStatus.rollbackVersion })}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {updateStatus?.hasUpdate &&
+          updateStatus.latestVersion &&
+          updateStatus.changelog.length > 0 && (
+            <div className="vmark-update-callout vmark-update-callout-compact">
+              <div className="vmark-update-callout-title">
+                {fmt(s.newVerCalloutTitle, { version: updateStatus.latestVersion })} ·{' '}
+                <span className="vmark-setting-sub">{s.newVerCalloutSub}</span>
+              </div>
+              <ul className="vmark-update-changelog">
+                {updateStatus.changelog.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+        {updateStatus?.statusMessage && (
+          <div className="vmark-update-notice is-ok">{updateStatus.statusMessage}</div>
+        )}
+        {updateStatus?.errorMessage && (
+          <div className="vmark-update-notice is-err">⚠️ {updateStatus.errorMessage}</div>
+        )}
+      </div>
+
+      <div className="vmark-settings-body">
+        {/* 1. Quick AI Selection Prompt Presets (1. De-AI · 2. Expand) */}
+        <section
+          className={`vmark-settings-card is-collapsible ${openSections['ai-presets'] ? 'is-open' : ''}`}
+          data-section-id="ai-presets"
+        >
+          <button
+            type="button"
+            className="vmark-settings-accordion-head"
+            aria-expanded={openSections['ai-presets']}
+            onClick={() => toggleSection('ai-presets')}
+          >
+            <span className="vmark-settings-card-title">
+              <Wand2 size={14} />
+              <span className="vmark-settings-card-title-text">{s.aiPresetsCardTitle}</span>
+            </span>
+            <span className="vmark-settings-accordion-meta">
+              <span className="vmark-settings-tag is-green">
+                {hasCustomDeAi || hasCustomExpand ? s.aiPresetCustomBadge : s.aiPresetsCardTag}
+              </span>
+              <ChevronDown
+                size={14}
+                className={`vmark-settings-chevron ${openSections['ai-presets'] ? 'is-open' : ''}`}
+              />
+            </span>
+          </button>
+
+          {openSections['ai-presets'] && (
+            <div className="vmark-settings-accordion-body">
+              <p className="vmark-settings-desc">{s.aiPresetsCardDesc}</p>
+
+              <div className="vmark-preset-list">
+                {/* Preset 1: De-AI */}
+                <div className="vmark-preset-box">
+                  <div className="vmark-preset-head">
+                    <div className="vmark-tpl-title-row">
+                      <Wand2 size={12} />
+                      <span className="vmark-tpl-name">{s.aiPreset1Label}</span>
+                      <span className="vmark-skin-badge">
+                        {hasCustomDeAi ? s.aiPresetCustomBadge : s.aiPresetDefaultBadge}
+                      </span>
+                    </div>
+                    <div className="vmark-update-btn-group">
+                      {deAiDirty && (
+                        <button
+                          type="button"
+                          className="vmark-btn vmark-btn-primary"
+                          style={{ height: 22, fontSize: 11, padding: '0 8px' }}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => commitDeAiPreset(deAiDraft)}
+                        >
+                          <Check size={11} />
+                          <span>{s.aiPresetSaveBtn}</span>
+                        </button>
+                      )}
+                      {hasCustomDeAi && (
+                        <button
+                          type="button"
+                          className="vmark-btn"
+                          style={{ height: 22, fontSize: 11, padding: '0 8px' }}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setDeAiDraft(m.floatingAi.deAiDefaultPrompt);
+                            onUpdateSettings({ deAiPrompt: '' });
+                          }}
+                        >
+                          <RotateCcw size={11} />
+                          <span>{s.aiPresetResetBtn}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <textarea
+                    className="vmark-preset-textarea"
+                    rows={3}
+                    placeholder={s.aiPresetPlaceholder}
+                    value={deAiDraft}
+                    onChange={(e) => setDeAiDraft(e.target.value)}
+                    onBlur={() => commitDeAiPreset(deAiDraft)}
+                  />
+                </div>
+
+                {/* Preset 2: Expand */}
+                <div className="vmark-preset-box">
+                  <div className="vmark-preset-head">
+                    <div className="vmark-tpl-title-row">
+                      <Sparkles size={12} />
+                      <span className="vmark-tpl-name">{s.aiPreset2Label}</span>
+                      <span className="vmark-skin-badge">
+                        {hasCustomExpand ? s.aiPresetCustomBadge : s.aiPresetDefaultBadge}
+                      </span>
+                    </div>
+                    <div className="vmark-update-btn-group">
+                      {expandDirty && (
+                        <button
+                          type="button"
+                          className="vmark-btn vmark-btn-primary"
+                          style={{ height: 22, fontSize: 11, padding: '0 8px' }}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => commitExpandPreset(expandDraft)}
+                        >
+                          <Check size={11} />
+                          <span>{s.aiPresetSaveBtn}</span>
+                        </button>
+                      )}
+                      {hasCustomExpand && (
+                        <button
+                          type="button"
+                          className="vmark-btn"
+                          style={{ height: 22, fontSize: 11, padding: '0 8px' }}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setExpandDraft(m.floatingAi.expandDefaultPrompt);
+                            onUpdateSettings({ expandPrompt: '' });
+                          }}
+                        >
+                          <RotateCcw size={11} />
+                          <span>{s.aiPresetResetBtn}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <textarea
+                    className="vmark-preset-textarea"
+                    rows={3}
+                    placeholder={s.aiPresetPlaceholder}
+                    value={expandDraft}
+                    onChange={(e) => setExpandDraft(e.target.value)}
+                    onBlur={() => commitExpandPreset(expandDraft)}
+                  />
+                </div>
+
+                <div className="vmark-readonly-prompt-head" style={{ padding: '2px 2px 0' }}>
+                  <Lock size={11} />
+                  <span>{s.aiPresetLockedTailNote}</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 2. Immutable Built-in "Reformat (转排版)" Mode Switcher */}
+        <section
+          className={`vmark-settings-card is-collapsible ${openSections.reformat ? 'is-open' : ''}`}
+          data-section-id="reformat"
+        >
+          <button
+            type="button"
+            className="vmark-settings-accordion-head"
+            aria-expanded={openSections.reformat}
+            onClick={() => toggleSection('reformat')}
+          >
+            <span className="vmark-settings-card-title">
+              <LayoutList size={14} />
+              <span className="vmark-settings-card-title-text">{s.reformatCardTitle}</span>
+            </span>
+            <span className="vmark-settings-accordion-meta">
+              <span className="vmark-settings-tag is-green">{activeReformatItem.name}</span>
+              <ChevronDown
+                size={14}
+                className={`vmark-settings-chevron ${openSections.reformat ? 'is-open' : ''}`}
+              />
+            </span>
+          </button>
+
+          {openSections.reformat && (
+            <div className="vmark-settings-accordion-body">
+              <p className="vmark-settings-desc">{s.reformatCardDesc}</p>
+
+              <div className="vmark-tpl-list">
+                {reformatPresets.map((item, idx) => {
+                  const isSelected = activeReformatItem.id === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`vmark-tpl-item ${isSelected ? 'is-selected' : ''}`}
+                      onClick={() => onUpdateSettings({ reformatPresetId: item.id })}
+                    >
+                      <div className="vmark-tpl-main">
+                        <div className="vmark-tpl-title-row">
+                          {isSelected && <Check size={12} />}
+                          <span className="vmark-tpl-name">
+                            {idx + 1}. {item.name}
+                          </span>
+                          <span className="vmark-skin-badge">
+                            {isSelected ? s.reformatActiveBadge : s.reformatSwitchBadge}
+                          </span>
+                          <span
+                            className="vmark-skin-badge"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 3,
+                              opacity: 0.78,
+                            }}
+                          >
+                            <Lock size={9} />
+                            <span>{s.reformatLockedBadge}</span>
+                          </span>
+                        </div>
+                        <div className="vmark-tpl-desc">{item.desc}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="vmark-readonly-prompt-box">
+                <div className="vmark-readonly-prompt-head">
+                  <Lock size={11} />
+                  <span>
+                    {s.reformatPromptPreviewLabel} <strong>{activeReformatItem.name}</strong>
+                  </span>
+                </div>
+                <div className="vmark-readonly-prompt-body">{activeReformatItem.prompt}</div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 3. Optional Custom Terminology Glossary for Refined Translate */}
+        <section
+          className={`vmark-settings-card is-collapsible ${openSections.glossary ? 'is-open' : ''}`}
+          data-section-id="glossary"
+        >
+          <button
+            type="button"
+            className="vmark-settings-accordion-head"
+            aria-expanded={openSections.glossary}
+            onClick={() => toggleSection('glossary')}
+          >
+            <span className="vmark-settings-card-title">
+              <BookOpenCheck size={14} />
+              <span className="vmark-settings-card-title-text">{s.glossaryCardTitle}</span>
+            </span>
+            <span className="vmark-settings-accordion-meta">
+              <span className={`vmark-settings-tag ${hasGlossary ? 'is-green' : ''}`}>
+                {s.glossaryCardTag}
+              </span>
+              <ChevronDown
+                size={14}
+                className={`vmark-settings-chevron ${openSections.glossary ? 'is-open' : ''}`}
+              />
+            </span>
+          </button>
+
+          {openSections.glossary && (
+            <div className="vmark-settings-accordion-body">
+              <p className="vmark-settings-desc">{s.glossaryCardDesc}</p>
+
+              <div className="vmark-preset-editor">
+                <textarea
+                  className="vmark-preset-textarea"
+                  rows={3}
+                  placeholder={s.glossaryPlaceholder}
+                  value={glossaryDraft}
+                  onChange={(e) => setGlossaryDraft(e.target.value)}
+                  onBlur={commitGlossaryIfDirty}
+                />
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 6 }}>
+                  {Boolean((settings.translateGlossary ?? '').trim() || glossaryDraft.trim()) && (
+                    <button
+                      type="button"
+                      className="vmark-btn"
+                      onClick={() => {
+                        setGlossaryDraft('');
+                        onUpdateSettings({ translateGlossary: '' });
+                      }}
+                    >
+                      <RotateCcw size={11} />
+                      <span>{s.glossaryClearBtn}</span>
+                    </button>
+                  )}
                   <button
-                    key={opt.id}
+                    type="button"
+                    className="vmark-btn vmark-btn-primary"
+                    disabled={glossaryDraft.trim() === (settings.translateGlossary ?? '').trim()}
+                    onClick={() => onUpdateSettings({ translateGlossary: glossaryDraft.trim() })}
+                  >
+                    <Check size={11} />
+                    <span>{s.glossarySaveBtn}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 4. Multilingual Typography Templates (Independent of UI Locale) */}
+        <section
+          className={`vmark-settings-card is-collapsible ${openSections.typography ? 'is-open' : ''}`}
+          data-section-id="typography"
+        >
+          <button
+            type="button"
+            className="vmark-settings-accordion-head"
+            aria-expanded={openSections.typography}
+            onClick={() => toggleSection('typography')}
+          >
+            <span className="vmark-settings-card-title">
+              <Sparkles size={14} />
+              <span className="vmark-settings-card-title-text">{s.typoCardTitle}</span>
+            </span>
+            <span className="vmark-settings-accordion-meta">
+              <span className="vmark-settings-tag is-green">{activeTypoTemplate.name}</span>
+              <ChevronDown
+                size={14}
+                className={`vmark-settings-chevron ${openSections.typography ? 'is-open' : ''}`}
+              />
+            </span>
+          </button>
+
+          {openSections.typography && (
+            <div className="vmark-settings-accordion-body">
+              <p className="vmark-settings-desc">
+                {fmt(s.typoCardDesc, { shortcut: getShortcutLabels().cjkFormat })}
+              </p>
+
+              <div className="vmark-tpl-list">
+                {typographyTemplates.map((tpl) => {
+                  const isSelected = activeTplId === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      className={`vmark-tpl-item ${isSelected ? 'is-selected' : ''}`}
+                      onClick={() => onUpdateSettings({ cjkTemplateId: tpl.id })}
+                    >
+                      <div className="vmark-tpl-main">
+                        <div className="vmark-tpl-title-row">
+                          {isSelected && <Check size={12} />}
+                          <span className="vmark-tpl-name">{tpl.name}</span>
+                          <span className="vmark-skin-badge">
+                            {isSelected ? s.typoActiveBadge : s.typoClickBadge}
+                          </span>
+                        </div>
+                        <div className="vmark-tpl-desc">{tpl.desc}</div>
+                        {tpl.ruleNote && <div className="vmark-tpl-rule-spec">{tpl.ruleNote}</div>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="vmark-skin-grid" style={{ paddingTop: 2 }}>
+                <button type="button" className="vmark-skin-option is-reserved" disabled>
+                  <span>{s.templates.koReserved}</span>
+                  <span className="vmark-skin-badge">{s.typoPlannedBadge}</span>
+                </button>
+              </div>
+
+              <div className="vmark-custom-script-box">
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    className="vmark-tpl-name"
+                    style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+                  >
+                    <FileCode2 size={13} />
+                    <span>{s.customScriptTitle}</span>
+                  </div>
+                  <div className="vmark-tpl-desc">{s.customScriptDesc}</div>
+                </div>
+                <button type="button" className="vmark-btn" disabled title={s.customScriptTip}>
+                  {s.customScriptBtn}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 5. Active Practical Editor Options */}
+        <section
+          className={`vmark-settings-card is-collapsible ${openSections.preferences ? 'is-open' : ''}`}
+          data-section-id="preferences"
+        >
+          <button
+            type="button"
+            className="vmark-settings-accordion-head"
+            aria-expanded={openSections.preferences}
+            onClick={() => toggleSection('preferences')}
+          >
+            <span className="vmark-settings-card-title">
+              <Sliders size={14} />
+              <span className="vmark-settings-card-title-text">{s.prefCardTitle}</span>
+            </span>
+            <span className="vmark-settings-accordion-meta">
+              <span className="vmark-settings-tag">
+                {settings.defaultMode === 'source' ? m.toolbar.modeSource : m.toolbar.modeWysiwyg}
+              </span>
+              <ChevronDown
+                size={14}
+                className={`vmark-settings-chevron ${openSections.preferences ? 'is-open' : ''}`}
+              />
+            </span>
+          </button>
+
+          {openSections.preferences && (
+            <div className="vmark-settings-accordion-body">
+              <div className="vmark-setting-row" style={{ borderTop: 'none', paddingTop: 0 }}>
+                <div>
+                  <div className="vmark-setting-label">{s.fontSizeLabel}</div>
+                  <div className="vmark-setting-sub">{s.fontSizeSub}</div>
+                </div>
+                <div className="vmark-segmented">
+                  <button
+                    type="button"
+                    className={settings.editorFontSize === 'sm' ? 'active' : ''}
+                    onClick={() => onUpdateSettings({ editorFontSize: 'sm' })}
+                  >
+                    {s.fontSm}
+                  </button>
+                  <button
+                    type="button"
+                    className={settings.editorFontSize === 'md' ? 'active' : ''}
+                    onClick={() => onUpdateSettings({ editorFontSize: 'md' })}
+                  >
+                    {s.fontMd}
+                  </button>
+                  <button
+                    type="button"
+                    className={settings.editorFontSize === 'lg' ? 'active' : ''}
+                    onClick={() => onUpdateSettings({ editorFontSize: 'lg' })}
+                  >
+                    {s.fontLg}
+                  </button>
+                </div>
+              </div>
+
+              <div className="vmark-setting-row">
+                <div>
+                  <div className="vmark-setting-label">{s.defaultViewLabel}</div>
+                  <div className="vmark-setting-sub">{s.defaultViewSub}</div>
+                </div>
+                <div className="vmark-segmented">
+                  <button
+                    type="button"
+                    className={settings.defaultMode === 'wysiwyg' ? 'active' : ''}
+                    onClick={() => onUpdateSettings({ defaultMode: 'wysiwyg' })}
+                  >
+                    {m.toolbar.modeWysiwyg}
+                  </button>
+                  <button
+                    type="button"
+                    className={settings.defaultMode === 'source' ? 'active' : ''}
+                    onClick={() => onUpdateSettings({ defaultMode: 'source' })}
+                  >
+                    {m.toolbar.modeSource}
+                  </button>
+                </div>
+              </div>
+
+              <div className="vmark-setting-row">
+                <div>
+                  <div className="vmark-setting-label">{s.visualSpacingLabel}</div>
+                  <div className="vmark-setting-sub">{s.visualSpacingSub}</div>
+                </div>
+                <div className="vmark-segmented">
+                  <button
+                    type="button"
+                    className={settings.cjkVisualSpacing ? 'active' : ''}
+                    onClick={() => onUpdateSettings({ cjkVisualSpacing: true })}
+                  >
+                    {s.on}
+                  </button>
+                  <button
+                    type="button"
+                    className={!settings.cjkVisualSpacing ? 'active' : ''}
+                    onClick={() => onUpdateSettings({ cjkVisualSpacing: false })}
+                  >
+                    {s.off}
+                  </button>
+                </div>
+              </div>
+
+              <div className="vmark-settings-foot">
+                <span>{s.autoSaveFoot}</span>
+                <span title={workspaceRoot}>
+                  {fmt(s.lockedWorkspaceFoot, { root: workspaceRoot })}
+                </span>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 6. Built-in Day/Night Skins (草墨石砚 × 幽森模式) + System Follow — Placed at Very Bottom */}
+        <section
+          className={`vmark-settings-card is-collapsible ${openSections.skins ? 'is-open' : ''}`}
+          data-section-id="skins"
+        >
+          <button
+            type="button"
+            className="vmark-settings-accordion-head"
+            aria-expanded={openSections.skins}
+            onClick={() => toggleSection('skins')}
+          >
+            <span className="vmark-settings-card-title">
+              <Palette size={14} />
+              <span className="vmark-settings-card-title-text">{s.skinCardTitle}</span>
+            </span>
+            <span className="vmark-settings-accordion-meta">
+              <span className="vmark-settings-tag is-green">
+                {effectiveTheme === 'dark' ? s.skinDarkName : s.skinLightName}
+              </span>
+              <ChevronDown
+                size={14}
+                className={`vmark-settings-chevron ${openSections.skins ? 'is-open' : ''}`}
+              />
+            </span>
+          </button>
+
+          {openSections.skins && (
+            <div className="vmark-settings-accordion-body">
+              <div className="vmark-setting-row" style={{ borderTop: 'none', paddingTop: 0 }}>
+                <div>
+                  <div className="vmark-setting-label">{s.themeStrategyLabel}</div>
+                  <div className="vmark-setting-sub">{s.themeStrategySub}</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`vmark-follow-sys-btn ${isSystemFollow ? 'is-on' : ''}`}
+                    onClick={() =>
+                      onUpdateSettings({
+                        themeMode: isSystemFollow ? effectiveTheme : 'system',
+                      })
+                    }
+                    title={s.followSystemTip}
+                  >
+                    <Monitor size={12} />
+                    <span>{isSystemFollow ? s.followSystemBtnOn : s.followSystemBtnOff}</span>
+                  </button>
+                  <div className="vmark-segmented">
+                    <button
+                      type="button"
+                      className={settings.themeMode === 'system' ? 'active' : ''}
+                      onClick={() => onUpdateSettings({ themeMode: 'system' })}
+                    >
+                      {s.themeSystem}
+                    </button>
+                    <button
+                      type="button"
+                      className={settings.themeMode === 'light' ? 'active' : ''}
+                      onClick={() =>
+                        onUpdateSettings({ themeMode: 'light', skinPreset: 'meadow-inkstone' })
+                      }
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <Sun size={11} /> {s.themeLight}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={settings.themeMode === 'dark' ? 'active' : ''}
+                      onClick={() =>
+                        onUpdateSettings({ themeMode: 'dark', skinPreset: 'forest-night' })
+                      }
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <Moon size={11} /> {s.themeDark}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="vmark-skin-grid">
+                <button
+                  type="button"
+                  className={`vmark-skin-option ${effectiveTheme === 'light' ? 'is-selected' : ''}`}
+                  onClick={() =>
+                    onUpdateSettings({ themeMode: 'light', skinPreset: 'meadow-inkstone' })
+                  }
+                  title={s.skinLightTip}
+                >
+                  <span>{s.skinLightName}</span>
+                  <span className="vmark-skin-badge">
+                    {effectiveTheme === 'light'
+                      ? isSystemFollow
+                        ? s.skinAutoActive
+                        : s.skinLockedActive
+                      : s.skinClickSwitch}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`vmark-skin-option ${effectiveTheme === 'dark' ? 'is-selected' : ''}`}
+                  onClick={() =>
+                    onUpdateSettings({ themeMode: 'dark', skinPreset: 'forest-night' })
+                  }
+                  title={s.skinDarkTip}
+                >
+                  <span>{s.skinDarkName}</span>
+                  <span className="vmark-skin-badge">
+                    {effectiveTheme === 'dark'
+                      ? isSystemFollow
+                        ? s.skinAutoActive
+                        : s.skinLockedActive
+                      : s.skinClickSwitch}
+                  </span>
+                </button>
+
+                {futureSkins.map((skin) => (
+                  <button
+                    key={skin.id}
                     type="button"
                     className="vmark-skin-option is-reserved"
                     disabled
-                    title={s.langPlannedTip}
+                    title={s.futureSkinTip}
                   >
-                    <span>{opt.nativeLabel}</span>
-                    <span className="vmark-skin-badge">{s.langPlannedBadge}</span>
+                    <span>{skin.label}</span>
+                    <span className="vmark-skin-badge">{skin.badge}</span>
                   </button>
-                );
-              }
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`vmark-skin-option ${isSelected ? 'is-selected' : ''}`}
-                  onClick={() => onUpdateSettings({ locale: opt.id })}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    {isSelected && <Check size={12} />}
-                    <span>{opt.nativeLabel}</span>
-                  </span>
-                  <span className="vmark-skin-badge">
-                    {isSelected ? s.langActiveBadge : s.langSwitchBadge}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 1. Built-in Day/Night Skins (草墨石砚 × 幽森模式) + System Follow */}
-        <section className="vmark-settings-card">
-          <div className="vmark-settings-card-head">
-            <div className="vmark-settings-card-title">
-              <Palette size={14} />
-              <span>{s.skinCardTitle}</span>
-            </div>
-            <button
-              type="button"
-              className={`vmark-follow-sys-btn ${isSystemFollow ? 'is-on' : ''}`}
-              onClick={() =>
-                onUpdateSettings({
-                  themeMode: isSystemFollow ? effectiveTheme : 'system',
-                })
-              }
-              title={s.followSystemTip}
-            >
-              <Monitor size={12} />
-              <span>{isSystemFollow ? s.followSystemBtnOn : s.followSystemBtnOff}</span>
-            </button>
-          </div>
-
-          <div className="vmark-setting-row" style={{ borderTop: 'none', paddingTop: 2 }}>
-            <div>
-              <div className="vmark-setting-label">{s.themeStrategyLabel}</div>
-              <div className="vmark-setting-sub">{s.themeStrategySub}</div>
-            </div>
-            <div className="vmark-segmented">
-              <button
-                type="button"
-                className={settings.themeMode === 'system' ? 'active' : ''}
-                onClick={() => onUpdateSettings({ themeMode: 'system' })}
-              >
-                {s.themeSystem}
-              </button>
-              <button
-                type="button"
-                className={settings.themeMode === 'light' ? 'active' : ''}
-                onClick={() =>
-                  onUpdateSettings({ themeMode: 'light', skinPreset: 'meadow-inkstone' })
-                }
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <Sun size={11} /> {s.themeLight}
-                </span>
-              </button>
-              <button
-                type="button"
-                className={settings.themeMode === 'dark' ? 'active' : ''}
-                onClick={() =>
-                  onUpdateSettings({ themeMode: 'dark', skinPreset: 'forest-night' })
-                }
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <Moon size={11} /> {s.themeDark}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <div className="vmark-skin-grid">
-            <button
-              type="button"
-              className={`vmark-skin-option ${effectiveTheme === 'light' ? 'is-selected' : ''}`}
-              onClick={() =>
-                onUpdateSettings({ themeMode: 'light', skinPreset: 'meadow-inkstone' })
-              }
-              title={s.skinLightTip}
-            >
-              <span>{s.skinLightName}</span>
-              <span className="vmark-skin-badge">
-                {effectiveTheme === 'light'
-                  ? isSystemFollow
-                    ? s.skinAutoActive
-                    : s.skinLockedActive
-                  : s.skinClickSwitch}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className={`vmark-skin-option ${effectiveTheme === 'dark' ? 'is-selected' : ''}`}
-              onClick={() =>
-                onUpdateSettings({ themeMode: 'dark', skinPreset: 'forest-night' })
-              }
-              title={s.skinDarkTip}
-            >
-              <span>{s.skinDarkName}</span>
-              <span className="vmark-skin-badge">
-                {effectiveTheme === 'dark'
-                  ? isSystemFollow
-                    ? s.skinAutoActive
-                    : s.skinLockedActive
-                  : s.skinClickSwitch}
-              </span>
-            </button>
-
-            {futureSkins.map((skin) => (
-              <button
-                key={skin.id}
-                type="button"
-                className="vmark-skin-option is-reserved"
-                disabled
-                title={s.futureSkinTip}
-              >
-                <span>{skin.label}</span>
-                <span className="vmark-skin-badge">{skin.badge}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="vmark-setting-sub" style={{ paddingTop: 2 }}>
-            {s.skinFooterHint}
-          </div>
-        </section>
-
-        {/* 2. Quick AI Selection Prompt Presets (1. De-AI · 2. Expand) */}
-        <section className="vmark-settings-card">
-          <div className="vmark-settings-card-head">
-            <div className="vmark-settings-card-title">
-              <Wand2 size={14} />
-              <span>{s.aiPresetsCardTitle}</span>
-            </div>
-            <span className="vmark-settings-tag is-green">{s.aiPresetsCardTag}</span>
-          </div>
-          <p className="vmark-settings-desc">{s.aiPresetsCardDesc}</p>
-
-          <div className="vmark-preset-list">
-            {/* Preset 1: De-AI */}
-            <div className="vmark-preset-box">
-              <div className="vmark-preset-head">
-                <div className="vmark-tpl-title-row">
-                  <Wand2 size={12} />
-                  <span className="vmark-tpl-name">{s.aiPreset1Label}</span>
-                  <span className="vmark-skin-badge">
-                    {hasCustomDeAi ? s.aiPresetCustomBadge : s.aiPresetDefaultBadge}
-                  </span>
-                </div>
-                <div className="vmark-update-btn-group">
-                  {deAiDirty && (
-                    <button
-                      type="button"
-                      className="vmark-btn vmark-btn-primary"
-                      style={{ height: 22, fontSize: 11, padding: '0 8px' }}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => commitDeAiPreset(deAiDraft)}
-                    >
-                      <Check size={11} />
-                      <span>{s.aiPresetSaveBtn}</span>
-                    </button>
-                  )}
-                  {hasCustomDeAi && (
-                    <button
-                      type="button"
-                      className="vmark-btn"
-                      style={{ height: 22, fontSize: 11, padding: '0 8px' }}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setDeAiDraft(m.floatingAi.deAiDefaultPrompt);
-                        onUpdateSettings({ deAiPrompt: '' });
-                      }}
-                    >
-                      <RotateCcw size={11} />
-                      <span>{s.aiPresetResetBtn}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-              <textarea
-                className="vmark-preset-textarea"
-                rows={3}
-                placeholder={s.aiPresetPlaceholder}
-                value={deAiDraft}
-                onChange={(e) => setDeAiDraft(e.target.value)}
-                onBlur={() => commitDeAiPreset(deAiDraft)}
-              />
-            </div>
-
-            {/* Preset 2: Expand */}
-            <div className="vmark-preset-box">
-              <div className="vmark-preset-head">
-                <div className="vmark-tpl-title-row">
-                  <Sparkles size={12} />
-                  <span className="vmark-tpl-name">{s.aiPreset2Label}</span>
-                  <span className="vmark-skin-badge">
-                    {hasCustomExpand ? s.aiPresetCustomBadge : s.aiPresetDefaultBadge}
-                  </span>
-                </div>
-                <div className="vmark-update-btn-group">
-                  {expandDirty && (
-                    <button
-                      type="button"
-                      className="vmark-btn vmark-btn-primary"
-                      style={{ height: 22, fontSize: 11, padding: '0 8px' }}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => commitExpandPreset(expandDraft)}
-                    >
-                      <Check size={11} />
-                      <span>{s.aiPresetSaveBtn}</span>
-                    </button>
-                  )}
-                  {hasCustomExpand && (
-                    <button
-                      type="button"
-                      className="vmark-btn"
-                      style={{ height: 22, fontSize: 11, padding: '0 8px' }}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setExpandDraft(m.floatingAi.expandDefaultPrompt);
-                        onUpdateSettings({ expandPrompt: '' });
-                      }}
-                    >
-                      <RotateCcw size={11} />
-                      <span>{s.aiPresetResetBtn}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-              <textarea
-                className="vmark-preset-textarea"
-                rows={3}
-                placeholder={s.aiPresetPlaceholder}
-                value={expandDraft}
-                onChange={(e) => setExpandDraft(e.target.value)}
-                onBlur={() => commitExpandPreset(expandDraft)}
-              />
-            </div>
-
-            <div className="vmark-readonly-prompt-head" style={{ padding: '2px 2px 0' }}>
-              <Lock size={11} />
-              <span>{s.aiPresetLockedTailNote}</span>
-            </div>
-          </div>
-        </section>
-
-        {/* 2.5. Immutable Built-in "Reformat (转排版)" Mode Switcher (Choose 1 of 3, Read-Only Prompts) */}
-        <section className="vmark-settings-card">
-          <div className="vmark-settings-card-head">
-            <div className="vmark-settings-card-title">
-              <LayoutList size={14} />
-              <span>{s.reformatCardTitle}</span>
-            </div>
-            <span className="vmark-settings-tag is-green">{s.reformatCardTag}</span>
-          </div>
-          <p className="vmark-settings-desc">{s.reformatCardDesc}</p>
-
-          <div className="vmark-tpl-list">
-            {reformatPresets.map((item, idx) => {
-              const isSelected = activeReformatItem.id === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`vmark-tpl-item ${isSelected ? 'is-selected' : ''}`}
-                  onClick={() => onUpdateSettings({ reformatPresetId: item.id })}
-                >
-                  <div className="vmark-tpl-main">
-                    <div className="vmark-tpl-title-row">
-                      {isSelected && <Check size={12} />}
-                      <span className="vmark-tpl-name">
-                        {idx + 1}. {item.name}
-                      </span>
-                      <span className="vmark-skin-badge">
-                        {isSelected ? s.reformatActiveBadge : s.reformatSwitchBadge}
-                      </span>
-                      <span
-                        className="vmark-skin-badge"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 3, opacity: 0.78 }}
-                      >
-                        <Lock size={9} />
-                        <span>{s.reformatLockedBadge}</span>
-                      </span>
-                    </div>
-                    <div className="vmark-tpl-desc">{item.desc}</div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="vmark-readonly-prompt-box">
-            <div className="vmark-readonly-prompt-head">
-              <Lock size={11} />
-              <span>
-                {s.reformatPromptPreviewLabel} <strong>{activeReformatItem.name}</strong>
-              </span>
-            </div>
-            <div className="vmark-readonly-prompt-body">{activeReformatItem.prompt}</div>
-          </div>
-        </section>
-
-        {/* 2.6. Optional Custom Terminology Glossary for Refined Translate */}
-        <section className="vmark-settings-card">
-          <div className="vmark-settings-card-head">
-            <div className="vmark-settings-card-title">
-              <BookOpenCheck size={14} />
-              <span>{s.glossaryCardTitle}</span>
-            </div>
-            <span className="vmark-settings-tag is-green">{s.glossaryCardTag}</span>
-          </div>
-          <p className="vmark-settings-desc">{s.glossaryCardDesc}</p>
-
-          <div className="vmark-preset-editor">
-            <textarea
-              className="vmark-preset-textarea"
-              rows={3}
-              placeholder={s.glossaryPlaceholder}
-              value={glossaryDraft}
-              onChange={(e) => setGlossaryDraft(e.target.value)}
-              onBlur={() => {
-                const next = glossaryDraft.trim();
-                if (next !== (settings.translateGlossary ?? '')) {
-                  onUpdateSettings({ translateGlossary: next });
-                }
-              }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 6 }}>
-              {Boolean((settings.translateGlossary ?? '').trim() || glossaryDraft.trim()) && (
-                <button
-                  type="button"
-                  className="vmark-btn"
-                  onClick={() => {
-                    setGlossaryDraft('');
-                    onUpdateSettings({ translateGlossary: '' });
-                  }}
-                >
-                  <RotateCcw size={11} />
-                  <span>{s.glossaryClearBtn}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="vmark-btn vmark-btn-primary"
-                disabled={glossaryDraft.trim() === (settings.translateGlossary ?? '').trim()}
-                onClick={() => onUpdateSettings({ translateGlossary: glossaryDraft.trim() })}
-              >
-                <Check size={11} />
-                <span>{s.glossarySaveBtn}</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* 3. Multilingual Typography Templates (Independent of UI Locale) */}
-        <section className="vmark-settings-card">
-          <div className="vmark-settings-card-head">
-            <div className="vmark-settings-card-title">
-              <Sparkles size={14} />
-              <span>{s.typoCardTitle}</span>
-            </div>
-            <span className="vmark-settings-tag is-green">{s.typoCardTag}</span>
-          </div>
-          <p className="vmark-settings-desc">
-            {fmt(s.typoCardDesc, { shortcut: getShortcutLabels().cjkFormat })}
-          </p>
-
-          <div className="vmark-tpl-list">
-            {typographyTemplates.map((tpl) => {
-              const activeTplId = settings.cjkTemplateId ?? 'vmark-default';
-              const isSelected = activeTplId === tpl.id;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  className={`vmark-tpl-item ${isSelected ? 'is-selected' : ''}`}
-                  onClick={() => onUpdateSettings({ cjkTemplateId: tpl.id })}
-                >
-                  <div className="vmark-tpl-main">
-                    <div className="vmark-tpl-title-row">
-                      {isSelected && <Check size={12} />}
-                      <span className="vmark-tpl-name">{tpl.name}</span>
-                      <span className="vmark-skin-badge">
-                        {isSelected ? s.typoActiveBadge : s.typoClickBadge}
-                      </span>
-                    </div>
-                    <div className="vmark-tpl-desc">{tpl.desc}</div>
-                    {tpl.ruleNote && <div className="vmark-tpl-rule-spec">{tpl.ruleNote}</div>}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="vmark-skin-grid" style={{ paddingTop: 2 }}>
-            <button type="button" className="vmark-skin-option is-reserved" disabled>
-              <span>{s.templates.koReserved}</span>
-              <span className="vmark-skin-badge">{s.typoPlannedBadge}</span>
-            </button>
-          </div>
-
-          <div className="vmark-custom-script-box">
-            <div style={{ minWidth: 0 }}>
-              <div
-                className="vmark-tpl-name"
-                style={{ display: 'flex', alignItems: 'center', gap: 5 }}
-              >
-                <FileCode2 size={13} />
-                <span>{s.customScriptTitle}</span>
-              </div>
-              <div className="vmark-tpl-desc">{s.customScriptDesc}</div>
-            </div>
-            <button type="button" className="vmark-btn" disabled title={s.customScriptTip}>
-              {s.customScriptBtn}
-            </button>
-          </div>
-        </section>
-
-        {/* 3. Active Practical Editor Options */}
-        <section className="vmark-settings-card">
-          <div className="vmark-settings-card-head">
-            <div className="vmark-settings-card-title">
-              <Sliders size={14} />
-              <span>{s.prefCardTitle}</span>
-            </div>
-          </div>
-
-          <div className="vmark-setting-row">
-            <div>
-              <div className="vmark-setting-label">{s.fontSizeLabel}</div>
-              <div className="vmark-setting-sub">{s.fontSizeSub}</div>
-            </div>
-            <div className="vmark-segmented">
-              <button
-                type="button"
-                className={settings.editorFontSize === 'sm' ? 'active' : ''}
-                onClick={() => onUpdateSettings({ editorFontSize: 'sm' })}
-              >
-                {s.fontSm}
-              </button>
-              <button
-                type="button"
-                className={settings.editorFontSize === 'md' ? 'active' : ''}
-                onClick={() => onUpdateSettings({ editorFontSize: 'md' })}
-              >
-                {s.fontMd}
-              </button>
-              <button
-                type="button"
-                className={settings.editorFontSize === 'lg' ? 'active' : ''}
-                onClick={() => onUpdateSettings({ editorFontSize: 'lg' })}
-              >
-                {s.fontLg}
-              </button>
-            </div>
-          </div>
-
-          <div className="vmark-setting-row">
-            <div>
-              <div className="vmark-setting-label">{s.defaultViewLabel}</div>
-              <div className="vmark-setting-sub">{s.defaultViewSub}</div>
-            </div>
-            <div className="vmark-segmented">
-              <button
-                type="button"
-                className={settings.defaultMode === 'wysiwyg' ? 'active' : ''}
-                onClick={() => onUpdateSettings({ defaultMode: 'wysiwyg' })}
-              >
-                {m.toolbar.modeWysiwyg}
-              </button>
-              <button
-                type="button"
-                className={settings.defaultMode === 'source' ? 'active' : ''}
-                onClick={() => onUpdateSettings({ defaultMode: 'source' })}
-              >
-                {m.toolbar.modeSource}
-              </button>
-            </div>
-          </div>
-
-          <div className="vmark-setting-row">
-            <div>
-              <div className="vmark-setting-label">{s.visualSpacingLabel}</div>
-              <div className="vmark-setting-sub">{s.visualSpacingSub}</div>
-            </div>
-            <div className="vmark-segmented">
-              <button
-                type="button"
-                className={settings.cjkVisualSpacing ? 'active' : ''}
-                onClick={() => onUpdateSettings({ cjkVisualSpacing: true })}
-              >
-                {s.on}
-              </button>
-              <button
-                type="button"
-                className={!settings.cjkVisualSpacing ? 'active' : ''}
-                onClick={() => onUpdateSettings({ cjkVisualSpacing: false })}
-              >
-                {s.off}
-              </button>
-            </div>
-          </div>
-
-          <div className="vmark-settings-foot">
-            <span>{s.autoSaveFoot}</span>
-            <span title={workspaceRoot}>
-              {fmt(s.lockedWorkspaceFoot, { root: workspaceRoot })}
-            </span>
-          </div>
-        </section>
-
-        {/* 4. Built-in Dual-Source One-Click Hot Updater (R2 + GitHub Releases) */}
-        <section className="vmark-settings-card">
-          <div className="vmark-settings-card-head">
-            <div className="vmark-settings-card-title">
-              <RefreshCw size={14} />
-              <span>{s.updateCardTitle}</span>
-            </div>
-            <span className="vmark-settings-tag is-green">{s.updateTag}</span>
-          </div>
-
-          <div className="vmark-setting-row">
-            <div style={{ minWidth: 0 }}>
-              <div
-                className="vmark-setting-label"
-                style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
-              >
-                <span>
-                  {fmt(s.runningVerLabel, {
-                    version: updateStatus?.runningVersion ?? '0.3.0',
-                  })}
-                </span>
-                {updateStatus?.pendingActivation && (
-                  <span className="vmark-skin-badge">
-                    {fmt(s.diskReadyBadge, { version: updateStatus.installedVersion })}
-                  </span>
-                )}
-              </div>
-              <div className="vmark-setting-sub">
-                {mirrorLabel}
-                {lastCheckShort
-                  ? fmt(s.lastCheckedSuffix, { time: lastCheckShort })
-                  : s.quietCheckSuffix}
-              </div>
-            </div>
-
-            <div className="vmark-update-btn-group">
-              <button
-                type="button"
-                className="vmark-btn"
-                disabled={Boolean(updateStatus?.checking || updateStatus?.updating)}
-                onClick={() => onPluginUpdate('check')}
-              >
-                <RefreshCw size={12} className={updateStatus?.checking ? 'vmark-spin' : ''} />
-                <span>{updateStatus?.checking ? s.checkingBtn : s.checkBtn}</span>
-              </button>
-
-              {updateStatus?.canRollback && updateStatus.rollbackVersion && (
-                <button
-                  type="button"
-                  className="vmark-btn"
-                  disabled={Boolean(updateStatus.checking || updateStatus.updating)}
-                  onClick={() => onPluginUpdate('rollback')}
-                  title={fmt(s.rollbackTip, { version: updateStatus.rollbackVersion })}
-                >
-                  <RotateCcw size={12} />
-                  <span>{fmt(s.rollbackBtn, { version: updateStatus.rollbackVersion })}</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {updateStatus?.hasUpdate && updateStatus.latestVersion && (
-            <div className="vmark-update-callout">
-              <div className="vmark-update-callout-head">
-                <div>
-                  <div className="vmark-update-callout-title">
-                    {fmt(s.newVerCalloutTitle, { version: updateStatus.latestVersion })}
-                  </div>
-                  <div className="vmark-setting-sub">{s.newVerCalloutSub}</div>
-                </div>
-                <button
-                  type="button"
-                  className="vmark-btn vmark-btn-primary"
-                  disabled={Boolean(updateStatus.updating || updateStatus.checking)}
-                  onClick={() => onPluginUpdate('install')}
-                >
-                  {updateStatus.updating ? (
-                    <>
-                      <Loader2 size={12} className="vmark-spin" />
-                      <span>{s.upgradingBtn}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Download size={12} />
-                      <span>{s.upgradeNowBtn}</span>
-                    </>
-                  )}
-                </button>
+                ))}
               </div>
 
-              {updateStatus.changelog.length > 0 && (
-                <ul className="vmark-update-changelog">
-                  {updateStatus.changelog.map((item, idx) => (
-                    <li key={idx}>{item}</li>
-                  ))}
-                </ul>
-              )}
+              <div className="vmark-setting-sub" style={{ paddingTop: 2 }}>
+                {s.skinFooterHint}
+              </div>
             </div>
-          )}
-
-          {updateStatus?.statusMessage && (
-            <div className="vmark-update-notice is-ok">{updateStatus.statusMessage}</div>
-          )}
-          {updateStatus?.errorMessage && (
-            <div className="vmark-update-notice is-err">⚠️ {updateStatus.errorMessage}</div>
           )}
         </section>
 

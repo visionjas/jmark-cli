@@ -131,27 +131,31 @@ export const StartConversationModal: React.FC<StartConversationModalProps> = ({
         <div className="vmark-modal-title">{m.startChat.modalTitle}</div>
 
         <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            flexWrap: 'wrap',
-            fontSize: 12,
-            marginBottom: activeSel ? 6 : 8,
-            opacity: 0.92,
-          }}
+          className="vmark-modal-doc-row"
+          style={{ marginBottom: activeSel ? 6 : 8 }}
           title={target.filePath || target.fileName}
         >
-          <FileText size={13} style={{ flexShrink: 0 }} />
-          <strong style={{ wordBreak: 'break-all' }}>{target.fileName}</strong>
-          {target.preview?.projectId && (
-            <span className="vmark-pill-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+          <FileText
+            size={13}
+            className={`vmark-modal-doc-icon ${isCrossWs ? 'is-cross-ws' : 'is-same-ws'}`}
+          />
+          <strong
+            className={`vmark-modal-doc-name ${isCrossWs ? 'is-cross-ws' : 'is-same-ws'}`}
+          >
+            {target.fileName}
+          </strong>
+          {isCrossWs ? (
+            <span className="vmark-pill-tag is-cross-ws">
               <CheckCircle2 size={10} />
-              <span>{m.startChat.modalProjectMatchedBadge}</span>
+              <span>{m.startChat.modalCrossWorkspaceBadge}</span>
             </span>
-          )}
-          {target.preview?.isCrossWorkspace && (
-            <span className="vmark-pill-tag">{m.startChat.modalCrossWorkspaceBadge}</span>
+          ) : (
+            target.preview?.projectId && (
+              <span className="vmark-pill-tag is-same-ws">
+                <CheckCircle2 size={10} />
+                <span>{m.startChat.modalProjectMatchedBadge}</span>
+              </span>
+            )
           )}
         </div>
 

@@ -7,8 +7,8 @@ import { JA_MESSAGES } from './ja.js';
 export type { AmarkMessages } from './zh-CN.js';
 
 export const REFORMAT_PRESET_IDS: ReadonlyArray<ReformatPresetId> = [
-  'unicode-plain',
   'markdown-repair',
+  'unicode-plain',
   'obsidian-syntax',
 ];
 
@@ -22,8 +22,8 @@ export interface ReformatPresetEntry {
 export function getReformatPresetList(locale?: LocaleId | string | null): ReadonlyArray<ReformatPresetEntry> {
   const rp = getMessages(locale).floatingAi.reformatPresets;
   return [
-    { id: 'unicode-plain', ...rp.unicodePlain },
     { id: 'markdown-repair', ...rp.markdownRepair },
+    { id: 'unicode-plain', ...rp.unicodePlain },
     { id: 'obsidian-syntax', ...rp.obsidianSyntax },
   ];
 }

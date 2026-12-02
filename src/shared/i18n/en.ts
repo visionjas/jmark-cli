@@ -40,6 +40,8 @@ export const EN_MESSAGES: AmarkMessages = {
     sessionArtifactsHeading: 'Session Artifacts (Plans & Reports)',
     sessionArtifactTip: 'Open and edit this session artifact in full Amark view: {path}',
     externalGrantedHeading: 'External / Linked Files in Session',
+    externalGrantedNote:
+      'Temporarily opens just this single file in the current chat without switching folders—AI still uses this workspace’s rules (to use the file’s own workspace prompts instead, start a new chat from it).',
     reopenHostFileTitle: 'Reopen document clicked from chat link',
     externalPathTitle: 'External path: {path}',
     recentHeading: 'Recent in Workspace',
@@ -96,23 +98,23 @@ export const EN_MESSAGES: AmarkMessages = {
     reformatBtn: 'Reformat',
     reformatTitle: 'Convert layout using the selected built-in preset (Active: {preset})',
     reformatPresets: {
+      markdownRepair: {
+        name: 'Comprehensive Markdown Repair',
+        desc: 'Default · Fixes broken Markdown without rewriting content: resolves CJK ** emphasis boundary leaks/shifts, broken wraps, and spacing.',
+        prompt:
+          'Strictly preserving the author’s exact meaning and voice, perform a "Comprehensive Markdown Repair" on the selected passage: (1) fix broken, shifted, or leaking **...** bold/emphasis spans (trim inner spaces inside **, unescape unintended \\*\\*...\\*\\*, fix CommonMark CJK delimiter collisions between ** and quotes/brackets/colons/CJK chars by moving outer punctuation or adding boundary spacing, or using <strong>...</strong> on lead-in labels to prevent bleed — never bolding whole paragraphs by mistake); (2) repair layout anomalies such as accidental mid-sentence line wraps, missing paragraph breaks in dense walls of text, excessive consecutive blank lines, and missing heading/list spaces while keeping code blocks, links, and images intact.',
+      },
       unicodePlain: {
         name: 'Unicode Plain-Text Layout',
         desc: 'Converts Markdown syntax into rich plain-text visual layout using standard Unicode symbols, dividers, and blank-line spacing.',
         prompt:
           'Without altering the core meaning or tone, convert the selected passage from Markdown into a rich "Unicode Plain-Text Layout": strip raw Markdown markers (#, **, *, >, -, backticks) and simulate visual hierarchy using clean standard Unicode characters (such as 「」/『』, ▍/▏ quote bars, ◆/▸/• bullets, ①②③ numerals, ───/═══ dividers, 【】/〖〗 section frames) and intentional blank lines.',
       },
-      markdownRepair: {
-        name: 'Comprehensive Markdown Repair',
-        desc: 'Fixes broken Markdown without rewriting content: resolves CJK ** emphasis boundary shifts/leaks, broken or missing paragraph breaks, and excessive blank lines.',
-        prompt:
-          'Strictly preserving the author’s exact meaning and voice, perform a "Comprehensive Markdown Repair" on the selected passage: (1) fix broken, shifted, or leaking **...** bold/emphasis spans (trim inner spaces inside **, unescape unintended \\*\\*...\\*\\*, fix CommonMark CJK delimiter collisions between ** and quotes/brackets/colons/CJK chars by moving outer punctuation or adding boundary spacing, or using <strong>...</strong> on lead-in labels to prevent bleed — never bolding whole paragraphs by mistake); (2) repair layout anomalies such as accidental mid-sentence line wraps, missing paragraph breaks in dense walls of text, excessive consecutive blank lines, and missing heading/list spaces while keeping code blocks, links, and images intact.',
-      },
       obsidianSyntax: {
         name: 'Obsidian Syntax Conversion',
-        desc: 'Converts and normalizes any formatting in the selection into clean Obsidian Flavored Markdown (Callouts, wikilinks, task lists, math, highlights).',
+        desc: 'Composite Repair + OFM · Combines general Web/AI Markdown & CJK ** emphasis leak repair with authoritative Obsidian Flavored Markdown normalization.',
         prompt:
-          'Without changing the original meaning, convert and repair all formatting in the selected passage to standard "Obsidian Flavored Markdown": standardize ATX headings, GFM lists/task items (- [ ] / - [x]) and tables, convert callout/admonition blocks into Obsidian Callouts (> [!note] / > [!tip] / > [!warning]), normalize code fence language tags, math ($...$ / $$...$$), highlights (==...==), and footnotes ([^1]), preserve/repair [[wikilinks]] and ![[embeds]], and clean up incompatible raw HTML or broken emphasis markers.',
+          'Strictly preserving the author’s exact meaning, wording, and tone, perform a composite "General Markdown Repair + Obsidian Flavored Markdown (OFM) Normalization" on the selected passage: (1) Cure CJK & inline delimiter leaks — unescape unintended \\*\\*...\\*\\* and \\*...\\*, strip inner leading/trailing spaces inside **, *, ==, ~~, and inline $...$, and fix CommonMark flanking collisions between ** and fullwidth CJK punctuation (「」『』“”‘’（）《》【】：) by moving wrapper punctuation outside ** or separating lead-in labels (**Label**: text or <strong>Label:</strong> text) so unclosed/mispaired ** never bleeds across sentences; (2) Fix common Web-clipped & AI-generated Markdown defects — convert AI LaTeX delimiters \\(...\\) and \\[...\\] into tight inline $...$ and standalone $$\\n...\\n$$ blocks; restore missing spaces after ##, -, 1., and >, demote redundant multiple H1s, ensure required blank lines above headings, fenced code blocks (upgrading outer fences to ```` when inner triple backticks exist), lists, callouts, and especially GFM tables (preventing plain-text table collapse), merge broken hard line wraps, collapse excessive blank lines, strip noisy web <span>/<div>/&nbsp; wrappers, and convert <mark> to ==...==; (3) Apply official Kepano OFM rules — keep external URLs strictly as [text](https://...) (never turn external URLs into [[wikilinks]] or invent non-existent vault links), normalize existing vault links as [[Note]] or [[Note|Alias]] and embeds as ![[file]] / ![[img.png|480]], and escape pipes inside table cells as \\| ([[Note\\|Alias]], ![[img.png\\|300]]); convert only genuine admonition/callout blocks into > [!note|tip|important|warning|question|example|abstract|quote] (fold +/- flush after ], keeping ordinary prose quotes as > ); normalize task lists (- [ ] / - [x]), ==highlights== (preserving valid Obsidian 1.14.1+ ==🔴/🟠/🟡/🟢/🔵/🟣...== colored highlights), paired footnotes [^1] / inline ^[...], %%...%% comments, spaced ^block-id anchors (on a separate blank-line-preceded line after lists/quotes), and quoted YAML frontmatter wikilinks ("[[...]]", # -free tags list) while keeping code, URLs, images, and valid <ruby> intact.',
       },
     },
     askBtn: 'Ask AI',
@@ -367,8 +369,8 @@ export const EN_MESSAGES: AmarkMessages = {
     modalTitle: 'Start New Conversation from Article',
     modalDocLabel: 'Document',
     modalWorkspaceLabel: 'Target Workspace: {workspace}',
-    modalProjectMatchedBadge: 'Project Matched',
-    modalCrossWorkspaceBadge: 'Cross-Workspace',
+    modalProjectMatchedBadge: 'Workspace Prompt Matched',
+    modalCrossWorkspaceBadge: 'Matched Cross-Workspace Prompt',
     modalPromptPlaceholder:
       'Enter an opening prompt (e.g. Review structure & suggest edits; leave empty to create an idle chat pre-mounted with this document)…',
     modalSelectionPromptPlaceholder:

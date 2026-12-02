@@ -23,7 +23,8 @@
 | components/FrontmatterBar.tsx | Markdown YAML Frontmatter 折叠编辑栏（`.txt` 与图片自动隐藏） |
 | components/TocOutlinePanel.tsx | 章节标题目录侧栏 |
 | components/EditorStatusBar.tsx | 底部字数统计、阅读时长与当前章节状态栏 |
-| components/SettingsPanel.tsx | 主题、中文排版模板与 GitHub 自动更新面板 |
+| components/SettingsPanel.tsx | 主题、中文排版模板、折叠手风琴面板与 GitHub 自动更新面板 |
+| components/CursorTooltipHost.tsx | 全局零延迟跟随鼠标说明气泡宿主（接管原生 title，自动避让窄屏边缘） |
 | components/DiagramLightboxModal.tsx | Mermaid 图表全屏灯箱弹窗 |
 | components/JsonCanvasPreview.tsx | Obsidian `.canvas` 白板预览组件 |
 | components/RefinedTranslateCascader.tsx | 精翻文风级联选择器 |

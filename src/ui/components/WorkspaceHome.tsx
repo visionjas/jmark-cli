@@ -276,11 +276,12 @@ export const WorkspaceHome: React.FC<WorkspaceHomeProps> = ({
         {/* Granted External / Clicked Link Return Section */}
         {(lastHostFile || externalRecentFiles.length > 0) && (
           <div className="vmark-home-section">
-            <div className="vmark-section-head">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <div className="vmark-section-head vmark-section-head-explain">
+              <span className="vmark-section-head-title">
                 <ExternalLink size={12} />
                 <span>{m.home.externalGrantedHeading}</span>
               </span>
+              <span className="vmark-section-inline-note">{m.home.externalGrantedNote}</span>
             </div>
             <div className="vmark-recent-list">
               {lastHostFile && (

@@ -14,6 +14,7 @@ import { AMARK_VERSION } from '../shared/version.js';
 import { createBootstrapBridge, type HostAppEventTarget } from './bootstrapBridge.js';
 import { AppRoot } from './App.js';
 import { StandaloneWorkbenchShell } from './components/StandaloneWorkbenchShell.js';
+import { CursorTooltipHost } from './components/CursorTooltipHost.js';
 import './styles.css';
 
 declare global {
@@ -87,6 +88,7 @@ async function bootstrap(): Promise<void> {
           initialHostFile={bootState.pendingHostFile?.file ?? null}
         />
       )}
+      <CursorTooltipHost />
     </React.StrictMode>
   );
 }

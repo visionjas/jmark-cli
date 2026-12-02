@@ -79,7 +79,7 @@ export type TypographyTemplateId =
   | 'ja-standard'
   | 'ja-novel';
 
-export type ReformatPresetId = 'unicode-plain' | 'markdown-repair' | 'obsidian-syntax';
+export type ReformatPresetId = 'markdown-repair' | 'unicode-plain' | 'obsidian-syntax';
 
 export type QuickAiActionKind = 'de_ai' | 'expand' | 'reformat' | 'quick_translate' | 'ask';
 
@@ -141,7 +141,7 @@ export const DEFAULT_AMARK_SETTINGS: AmarkSettings = {
   defaultMode: 'wysiwyg',
   deAiPrompt: '',
   expandPrompt: '',
-  reformatPresetId: 'unicode-plain',
+  reformatPresetId: 'markdown-repair',
   translateGlossary: '',
 };
 
